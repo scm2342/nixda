@@ -1,0 +1,93 @@
+# AGENTS.md
+
+Instructions for AI agents (and humans) who work in this repository.
+
+## Project
+
+nixda is a Nix remote builder and remote store, similar to nixbuild.net. A user sends builds to nixda with the
+normal Nix client. nixda starts virtual machines at a cloud provider, runs the builds on them, and keeps the results.
+The users can then substitute the results from nixda. The first provider is AWS EC2: `m8i` spot instances with nested
+virtualization (KVM in the VM, for NixOS VM tests).
+
+"nix da" is German for "nothing there": with no builds, nixda runs no machines.
+
+**Status: concept (Phase 0). No code yet.** The current plan is `plans/05-roadmap.md`.
+
+## Layout
+
+| Path | Content |
+|------|---------|
+| `plans/` | The current design. `plans/README.md` lists the documents. |
+| `plans/06-open-questions.md` | Questions without a decision. Decided questions are struck through, with the decision. |
+| `adr/` | Architecture Decision Records (ADR-0001). |
+| `ideas/` | Ideas for a later time. |
+| `nix/` | Flake modules (devshell; later packages, the NixOS modules, the worker image, VM tests). |
+
+## Writing rules
+
+- Write plans, ADRs and ideas in **ASD-STE100 Simplified Technical English** (ADR-0003). The rules are in
+  `plans/README.md`. Technical names and code are permitted.
+- Prose lines have a maximum of 120 characters (tables can be longer).
+- Refer to other documents by number (for example, "refer to 02") or by ADR number.
+
+## Design rules
+
+- Priorities: refer to ADR-0002. Write each conflict between priorities down.
+- Do not change core concepts or requirements without the agreement of the user.
+
+## How we work
+
+### Decisions
+
+- A decision goes into the plans. An important decision also gets an ADR.
+- Do not change the decision of an **Accepted** ADR. Write a new ADR, and set the old one to "Superseded by …".
+  A **Proposed** ADR can change.
+- Each new ADR has the section "Related ideas".
+- When a question is decided, strike it through in `plans/06-open-questions.md` and add the decision and a
+  reference. Do not renumber the questions.
+
+### Open questions
+
+- Put each unclear point into `plans/06-open-questions.md`, with the document that has the context.
+- Ask the user in **batches, phase by phase**, in the order of the roadmap. Each question must stand alone and
+  give a recommendation.
+- Decide small technical defaults yourself, write them into the plans, and tell the user.
+- Record the answers immediately, then commit the batch.
+
+### Flow of the work
+
+- When a step is done, start the next step of the current plan at once. Stop only for open questions whose answer
+  changes the next step, or for actions that only the user can do (AWS accounts, credentials, keys, actions that cost
+  money). A push, a tag or a release is not a reason to stop: the user does them later.
+- Do not start, stop or change cloud resources that cost money without the agreement of the user. Each test on a
+  real cloud account is an action of the user (refer to 07).
+- Report the progress in short notes on the way; give a full summary at a real stop.
+
+### Ideas
+
+- Put possible later work into `ideas/` (template: `ideas/template.md`). Do not put it into the plans.
+- Ideas must not change a decision implicitly. Flag the relation in the ADR and in the idea.
+
+### Testing
+
+- `nix develop` (or direnv with `.envrc`: `direnv allow`) gives the devshell (Go, gopls, golangci-lint, awscli2,
+  nixos-anywhere). The Go caches are in `.cache/` (ignored by git), so that Go also operates in a sandbox.
+  Commands: `check` (all checks), `vm-test <name>` (one VM test).
+- Run the devshell commands through `nix develop -c <command>` in a shell that may be older than the flake (for
+  example the shell of an agent session).
+- Nix sees only the files that git tracks. Run `git add` on new files before `check`.
+- The test plan is `plans/07-testing.md`. Tests without a cloud account run in NixOS VM tests.
+- Write the tests that ran into the commit message (`Tested: …`). A bug fix includes a failing test first.
+
+### Git
+
+- Commit on `main`. Agents do not push: the user pushes.
+- One commit for each logical change. Commit messages follow Conventional Commits: `<type>(<scope>): <subject>`.
+  Types: `feat`, `fix`, `docs` (also plans, ADRs, decisions), `test`, `refactor`, `perf`, `build` (Nix), `chore`.
+  The body lists the question numbers or ADRs.
+
+## Implementation
+
+- Go, one module, one `nixda` binary, no cgo (ADR-0004).
+- Nix flake with flake-parts and devshell (ADR-0005).
+- Spike results go into `plans/spikes/`.

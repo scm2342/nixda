@@ -1,0 +1,10 @@
+/bin/
+/dist/
+*.key
+*.local.*
+.env
+/result
+/result-*
+/.direnv/
+/.cache/
+/nixda

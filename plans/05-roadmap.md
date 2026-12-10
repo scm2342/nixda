@@ -1,0 +1,47 @@
+# 05 – Roadmap
+
+## Phase 0: concept and spikes (current)
+
+Step a (done 2026-12-10): the repository, the devshell, the concept (plans 01 to 07), the first ADRs.
+
+Step b: the answers to the questions of Phase 0 (06).
+
+Step c: the spikes. Each spike is throwaway code in `spikes/<name>/` (a separate Go module or a Nix file), and a
+result in `plans/spikes/<name>.md`. The spikes on AWS cost money: the operator runs them, or permits them with a
+budget (an action of the user).
+
+| Spike | Question | Needs AWS |
+|-------|----------|-----------|
+| S-1 | Does nested virtualization work on `m8i` **spot** instances? Does a NixOS VM test run there, and how fast (compared with a local KVM host)? Does `CreateFleet` accept the CPU option? What do the spot prices look like? | yes |
+| S-2 | The prepared image (04 option A): build, upload with the EBS direct API, register. The time from `RunInstances` to SSH ready. | yes |
+| S-3 | nixos-anywhere (04 option C) on a Debian image, and option B. The time to ready. | yes |
+| S-4 | The build hook protocol of the pinned Nix: a hook in Go that answers `postpone` and `accept`. Remote store mode as a user that is not trusted. Remote builder mode: does `BuildDerivation` reach the hook (02 §3.3)? | no (VM test) |
+| S-5 | A spot interruption with AWS FIS: the notice in the metadata service, the time until the stop, what the client sees. | yes |
+
+S-4 runs first: it needs no AWS account. S-1 decides if the concept works on AWS.
+
+## Phase 1: the core without a cloud (release 0.1)
+
+- The `nixda` binary: `serve`, `build-hook`, `worker`, `status`, `worker list|drain|terminate`.
+- The provider `static` (02 §8): a fixed list of hosts.
+- The scheduler, the queue, the worker lifecycle, the moves of builds after an infrastructure failure.
+- The NixOS modules `services.nixda` (coordinator) and `nixda.worker`.
+- The VM tests of 07 level B.
+- Exit test: a client builds through a coordinator on two static workers in a VM test. A worker fails during a
+  build, and the build completes on the other worker.
+
+## Phase 2: AWS on demand (release 0.2)
+
+- The provider `aws` (03): launch, terminate, list, tags, spot, fallback types, the interruption notice.
+- The worker image and `nixda aws upload-image` (04).
+- Start on demand from zero, idle timeout, maximum lifetime, the dead-man check, the cost guards (02 §6).
+- The OpenTofu example for the AWS resources.
+- The metrics and `nixda status` with the instance hours.
+- Exit test (level C, on the account of the operator): a NixOS VM test of a real project builds through nixda from
+  zero workers. After the idle timeout, no instance runs. A forced spot interruption (FIS) does not fail the build.
+
+## Phase 3: the remote builder mode and more (no release set)
+
+- The remote builder mode, if S-4 shows that the build hook is not sufficient (02 §3.3): the server side of the Nix
+  protocol in nixda (IDEA-0002).
+- Then the ideas, in an order that the user decides.
