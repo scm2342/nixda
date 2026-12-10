@@ -47,9 +47,10 @@ the decision. Do not renumber the questions.
 
 ## Phase 1
 
-11. **Inputs that a client built itself, in the remote builder mode** (02 §3.3; spike S-4). The coordinator refuses an
-    input without a trusted signature. Recommendation: by default, nixda trusts only `cache.nixos.org` and its own
-    key; users who need their own inputs use the remote store mode (then everything builds in nixda). As an option
-    for each user, default off: the operator adds the public key of the user to the trusted keys of the coordinator.
-    Risk of the option: this user can add any content to the shared store (ADR-0002: integrity), so only for a
-    trusted user.
+11. ~~**Inputs that a client built itself, in the remote builder mode** (02 §3.3; spike S-4). The coordinator refuses an
+    input without a trusted signature. Recommendation: by default, nixda trusts only `cache.nixos.org` and its own key;
+    users who need their own inputs use the remote store mode (then everything builds in nixda). As an option for each
+    user, default off: the operator adds the public key of the user to the trusted keys of the coordinator. Risk of the
+    option: this user can add any content to the shared store (ADR-0002: integrity), so only for a trusted user.~~
+    Decided 2026-12-10: strict by default; a trusted signing key for each user only as an option of the operator,
+    default off (02 §3.3).

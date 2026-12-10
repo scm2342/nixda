@@ -128,7 +128,8 @@ showed (Nix 2.34.9):
   `nix-daemon` does not ask the hook. Thus, the users must not be `trusted-users` (§7.1).
 - The client copies the inputs to the coordinator. Each input must be content-addressed, or signed by a key that the
   coordinator trusts. Paths from `cache.nixos.org` and paths that nixda built are signed. An input that the client
-  built itself is refused (`lacks a signature by a trusted key`). Question 11 has the options.
+  built itself is refused (`lacks a signature by a trusted key`). Default: strict; the operator can trust the
+  signing key of one user (`users.<name>.trustedPublicKey`, default off; question 11).
 
 ## 4. Scheduler
 
