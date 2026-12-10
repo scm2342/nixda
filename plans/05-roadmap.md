@@ -4,9 +4,12 @@
 
 Step a (done 2026-12-10): the repository, the devshell, the concept (plans 01 to 07), the first ADRs.
 
-Step b: the answers to the questions of Phase 0 (06).
+Step b (done 2026-12-10): the answers to the questions 1 to 10 of Phase 0 (06).
 
-Step c: the spikes. Each spike is throwaway code in `spikes/<name>/` (a separate Go module or a Nix file), and a
+Step c: spike S-4 (no AWS account). The AWS spikes S-1, S-2, S-3 and S-5 wait for a decision of the user about the
+account and the budget (question 10).
+
+Step d: the spikes on AWS. Each spike is throwaway code in `spikes/<name>/` (a separate Go module or a Nix file), and a
 result in `plans/spikes/<name>.md`. The spikes on AWS cost money: the operator runs them, or permits them with a
 budget (an action of the user).
 

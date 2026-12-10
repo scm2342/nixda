@@ -30,7 +30,8 @@ coordinator does this work. nixda adds only the decision **where** a build runs,
 
 ### 2.1 Coordinator
 
-One NixOS host. The NixOS module `services.nixda` configures:
+One NixOS host: an EC2 on-demand instance in the region of the workers (question 4). Kubernetes is IDEA-0006.
+The NixOS module `services.nixda` configures:
 
 - `sshd` with one Unix user `nixda` for all Nix users of nixda (forced command `nix-daemon --stdio`; the operator
   sets the SSH keys). Thus, the users are **not** `trusted-users` of the daemon (refer to §7).

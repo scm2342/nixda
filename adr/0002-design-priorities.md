@@ -1,6 +1,6 @@
 # ADR-0002: Design priorities
 
-- Status: Proposed (question 8)
+- Status: Accepted (question 8)
 - Date: 2026-12-10
 
 ## Context

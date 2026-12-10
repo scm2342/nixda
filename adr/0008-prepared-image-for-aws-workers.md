@@ -1,6 +1,6 @@
 # ADR-0008: A prepared NixOS image for the AWS workers; nixos-anywhere as the generic path
 
-- Status: Proposed (question 6; spikes S-2, S-3)
+- Status: Accepted (question 6; spikes S-2, S-3 measure the times)
 - Date: 2026-12-10
 
 ## Context
