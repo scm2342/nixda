@@ -76,12 +76,13 @@ the required features and the derivation path. It answers with one of these:
 | `postpone` | A worker for this build starts, or all slots are busy. `nix-daemon` asks again later. |
 | `decline-permanently` | No pool has this system and these features. The build then fails with a clear message. |
 
-The hook asks the daemon through the Unix socket. The daemon keeps the queue and starts the workers. The hook does
-the transfer of the build with the Nix store API: it calls the `nix` commands (Phase 2), or it uses a Go client of the
-Nix protocol later.
+The hook asks the daemon through the Unix socket. The daemon keeps the queue and starts the workers.
 
-The exact protocol between `nix-daemon` and the build hook is not documented and not stable. Spike S-4 examines it
-for the pinned Nix version (refer to 05).
+The hook is a **decision proxy** in front of `nix __build-remote` (ADR-0010, spike S-4). For an `accept`, it starts
+the normal `build-remote` of Nix with only the chosen worker in `builders`, replays the settings and the `try`
+message to it, and connects the pipes. Thus, Nix does the transfer of the inputs and outputs, the trust rules and the
+output locks. After a successful build, the hook signs the outputs with the key of nixda (`build-remote` copies them
+without a signature). The protocol details are in `plans/spikes/s4-build-hook.md`.
 
 ### 2.4 Worker
 
@@ -97,10 +98,11 @@ A NixOS VM with a `nix-daemon`, an `sshd` that accepts only the key of the coord
 3. `nix-daemon` on the coordinator substitutes what it can. For each derivation that it must build, it asks the
    build hook.
 4. The hook asks the daemon for a slot. If no worker is ready, the daemon starts one, and the hook answers
-   `postpone`.
-5. When a slot is free, the hook answers `accept`. It copies the closure of the inputs to the worker. The worker gets
-   the paths that `cache.nixos.org` has from there (`builders-use-substitutes`).
-6. The worker builds. The hook copies the outputs to the coordinator. `nix-daemon` signs them.
+   `postpone`. `nix-daemon` asks again after `build-poll-interval` (5 s) or when another build ends.
+5. When a slot is free, the hook answers `accept` and starts `build-remote` for the worker. It copies the closure of
+   the inputs to the worker. The worker gets the paths that `cache.nixos.org` has from there
+   (`builders-use-substitutes`).
+6. The worker builds. `build-remote` copies the outputs to the coordinator. The hook signs them.
 7. The outputs stay in the store of the coordinator. The client can copy them (`nix copy --from`) or substitute them.
 
 ### 3.2 Spot interruption during a build
@@ -108,26 +110,25 @@ A NixOS VM with a `nix-daemon`, an `sshd` that accepts only the key of the coord
 1. AWS gives the notice two minutes before it stops a spot instance (refer to 03 §4).
 2. The worker monitor sets the worker to `draining`. The scheduler gives it no new builds.
 3. The hook of a running build sees the failure of the SSH connection or of the build.
-4. The hook does **not** report a failure to `nix-daemon`. It asks the daemon for a slot on another worker and runs
-   the build again (goal G9). A maximum of 3 attempts (default) prevents an endless loop.
+4. The hook does **not** report a failure to `nix-daemon`. It asks the daemon for a slot on another worker. It replays
+   the saved messages (settings, `try`, inputs, outputs) to a new `build-remote` for that worker (goal G9). A maximum
+   of 3 attempts (default) prevents an endless loop.
 
 A real build failure (the builder exits with an error) is not repeated. The hook separates the two cases: a lost
 connection or a worker in `draining` state is an infrastructure failure; all else is a build failure.
 
-### 3.3 Remote builder mode (open point)
+### 3.3 Remote builder mode
 
-In this mode, the local `nix-daemon` of the client uses the operation `BuildDerivation`. It sends only the derivation,
-not the `.drv` file in the store. Two points are not clear for the pinned Nix version (spike S-4):
+In this mode, the local `nix-daemon` of the client runs `build-remote` with the coordinator as the machine. Spike S-4
+showed (Nix 2.34.9):
 
-- Does `nix-daemon` permit `BuildDerivation` from a user that is not trusted? (Older Nix versions refuse it for
-  input-addressed derivations.)
-- Does `nix-daemon` ask the build hook for a build that came through `BuildDerivation`? (If not, it builds locally,
-  and with `max-jobs = 0` the build cannot start.)
-
-If one answer is "no", the remote builder mode needs one of these:
-
-- (a) the users of the remote builder mode are `trusted-users` (only for one trusted team; question 3), or
-- (b) nixda implements the server side of the Nix protocol itself (Phase 3, IDEA-0002).
+- A client that is **not** trusted on the coordinator copies the closure of the `.drv` file and uses `BuildPaths`.
+  The `nix-daemon` of the coordinator then asks the hook, and the build runs on a worker.
+- A **trusted** client uses `BuildDerivation`. The `.drv` file is then not in the store of the coordinator, and
+  `nix-daemon` does not ask the hook. Thus, the users must not be `trusted-users` (§7.1).
+- The client copies the inputs to the coordinator. Each input must be content-addressed, or signed by a key that the
+  coordinator trusts. Paths from `cache.nixos.org` and paths that nixda built are signed. An input that the client
+  built itself is refused (`lacks a signature by a trusted key`). Question 11 has the options.
 
 ## 4. Scheduler
 
@@ -182,9 +183,10 @@ Three independent controls make sure that no VM runs without control:
 ### 7.1 Trust model
 
 - The coordinator and the workers are in the trust domain of the operator.
-- The users are not `trusted-users` of the `nix-daemon` of the coordinator. Thus, the normal rules of Nix protect the
-  store: a user cannot add an input-addressed path without a valid signature. Each output in the store comes from a
-  build on a worker of nixda, or from a trusted substituter.
+- The users are not `trusted-users` of the `nix-daemon` of the coordinator. This is also a technical requirement of
+  the remote builder mode (§3.3). Thus, the normal rules of Nix protect the store: a user cannot add an input-addressed
+  path without a valid signature. Each output in the store comes from a build on a worker of nixda, or from a trusted
+  substituter.
 - All users share one store and the same workers (question 3). A build of one user can read all paths in the store
   (as with each Nix store). A user who escapes from the build sandbox on a worker could change the outputs of other
   builds on the same worker. Thus, Phase 1 and Phase 2 are for users who trust each other (one team). Isolation

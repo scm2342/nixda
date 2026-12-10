@@ -2,7 +2,7 @@
 
 - Status: New
 - Date: 2026-12-10
-- Related ADRs: ADR-0007 (delays this idea), ADR-0004 (Go)
+- Related ADRs: ADR-0007 (delays this idea), ADR-0004 (Go), ADR-0010 (the proxy that the frontend would replace)
 
 ## Idea
 

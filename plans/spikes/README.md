@@ -1,0 +1,9 @@
+# Spikes
+
+Results of the spikes of Phase 0 (plans/05). The code is in `spikes/` (throwaway, not part of nixda).
+
+| Spike | Result | Date |
+|-------|--------|------|
+| [S-4](s4-build-hook.md) | The build hook works as a decision proxy in front of `nix __build-remote` (Nix 2.34.9); remote store and remote builder mode work for users that are not trusted; the hook must sign the outputs | 2026-12-10 |
+
+Pinned versions: Nix 2.34.9, nixpkgs `nixos-26.05` (`flake.lock`), Go 1.27.4.

@@ -79,8 +79,9 @@ extra-substituters = https://cache.nixda.example.org
 extra-trusted-public-keys = nixda.example.org-1:…
 ```
 
-The remote builder mode has an open technical point: the coordinator must send a build that it receives as a
-builder on to a worker (refer to 02 §3.3, spike S-4).
+In the remote builder mode, each input of a build must be signed by a key that nixda trusts (for example
+`cache.nixos.org`, or nixda itself), or be content-addressed. An input that the client built itself is refused
+(02 §3.3, question 11).
 
 ## 6. The view of the operator
 

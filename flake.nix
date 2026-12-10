@@ -18,6 +18,7 @@
       imports = [
         inputs.devshell.flakeModule
         ./nix/devshells.nix
+        ./nix/spikes.nix
       ];
     };
 }

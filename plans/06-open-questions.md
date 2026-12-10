@@ -45,3 +45,11 @@ the decision. Do not renumber the questions.
     devshell, for example through `AWS_PROFILE`).~~
    Decided 2026-12-10: later. Spike S-4 (no AWS) runs first; the AWS spikes wait for a new decision of the user.
 
+## Phase 1
+
+11. **Inputs that a client built itself, in the remote builder mode** (02 §3.3; spike S-4). The coordinator refuses an
+    input without a trusted signature. Recommendation: by default, nixda trusts only `cache.nixos.org` and its own
+    key; users who need their own inputs use the remote store mode (then everything builds in nixda). As an option
+    for each user, default off: the operator adds the public key of the user to the trusted keys of the coordinator.
+    Risk of the option: this user can add any content to the shared store (ADR-0002: integrity), so only for a
+    trusted user.

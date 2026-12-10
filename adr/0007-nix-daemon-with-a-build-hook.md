@@ -34,3 +34,4 @@ collection stay in Nix. nixda adds the decision where a build runs and the contr
 IDEA-0002 (the own protocol frontend: option 3; this ADR delays it, but does not block it).
 IDEA-0005 (an S3 binary cache: an addition to the store of the coordinator).
 IDEA-0006 (the coordinator on Kubernetes: a nix-daemon in a pod, with the store on a volume).
+ADR-0010 makes the hook a proxy in front of `nix __build-remote`; it does not change this decision.

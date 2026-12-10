@@ -22,6 +22,7 @@ virtualization (KVM in the VM, for NixOS VM tests).
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time. |
 | `nix/` | Flake modules (devshell; later packages, the NixOS modules, the worker image, VM tests). |
+| `spikes/` | Throwaway code of the spikes (separate Go modules). Not part of nixda. Results: `plans/spikes/`. |
 
 ## Writing rules
 
