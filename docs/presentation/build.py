@@ -526,7 +526,7 @@ add_text(s, MARGIN, BODY_TOP, I(6.2), I(5.4), [
     "!Spot",
     "Default market spot. Fallback types c8i, r8i, then the next zone, then wait.",
     "On-demand fallback: an option, default off (question 7).",
-    "Not known: nested virtualization on spot – spike S-1.",
+    "Spike S-1: nested virtualization works on spot; a VM test is about 1.4× slower than local KVM.",
 ], size=16)
 table(s, I(7.0), BODY_TOP, I(5.7), ["RunInstances", "Value"], [
     ["CpuOptions", "NestedVirtualization = enabled"],
@@ -649,7 +649,7 @@ table(s, MARGIN, BODY_TOP, W - 2 * MARGIN, ["ADR", "Decision", "Status"], [
     ["0003", "ASD-STE100 for the documentation", "Accepted"],
     ["0004", "Go, one binary, no cgo", "Accepted"],
     ["0005", "Nix flake with flake-parts and devshell", "Accepted"],
-    ["0006", "AWS EC2 m8i spot with nested virtualization first", "Proposed (spike S-1)"],
+    ["0006", "AWS EC2 m8i spot with nested virtualization first", "Proposed (S-1 passed)"],
     ["0007", "A normal nix-daemon, with nixda as the build hook", "Accepted"],
     ["0008", "A prepared NixOS AMI; nixos-anywhere as the generic path", "Accepted"],
     ["0009", "Disposable workers with a dead-man check", "Proposed"],
@@ -658,8 +658,8 @@ table(s, MARGIN, BODY_TOP, W - 2 * MARGIN, ["ADR", "Decision", "Status"], [
 
 # 20 Roadmap
 s = new_slide("Roadmap", "plan 05")
-phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, spike S-4 done. AWS spikes S-1, S-2, S-3, "
-           "S-5 wait for the account of the operator.", TEAL_LIGHT, TEAL),
+phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, spikes S-4 and S-1 done. AWS account ready; "
+           "spikes S-2, S-3, S-5 next.", TEAL_LIGHT, TEAL),
           ("Phase 1 – 0.1", "The core without a cloud", "Done: nixda serve, build-hook (proxy, replay), worker, "
            "status; provider static; NixOS modules; VM tests basic, worker-lost, dead-man.", SAND_LIGHT, AMBER),
           ("Phase 2 – 0.2", "AWS on demand", "Provider aws, worker image, upload, start from 0, idle timeout, "
@@ -677,23 +677,22 @@ s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
     "Concept: plans 01 to 08, ADR-0001 to ADR-0010, ideas 0001 to 0006",
-    "Questions 1 to 11 decided; spike S-4 done",
+    "Questions 1 to 11 decided; spikes S-4 and S-1 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
     "!Not done",
-    "No test on AWS yet",
+    "AWS: only spike S-1 (m8i spot, nested KVM, CreateFleet: works)",
     "No metrics yet",
 ], size=16)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
-    "AWS spikes (an action of the operator: account, region, budget):",
-    (1, "S-1: nested KVM on m8i spot, VM test speed, prices"),
+    "AWS spikes (account eu-central-1 with SCPs and budget stop: ready):",
     (1, "S-2 / S-3: boot time of the prepared AMI and of nixos-anywhere"),
     (1, "S-5: spot interruption with AWS FIS"),
     "Phase 2: provider aws, worker image, cost guards",
     "!Main risks",
-    "Spot + nested virtualization does not work → on-demand m8i (new ADR)",
+    "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",
     "The internal hook protocol of Nix changes → pinned Nix, VM tests",
 ], size=16)
 

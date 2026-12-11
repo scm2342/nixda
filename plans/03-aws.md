@@ -16,8 +16,9 @@ not bare metal:
 Thus, "m8" in the request of the user means **`m8i`** (ADR-0006, question 5). `c8i` and `r8i` are the fallback types
 for spot capacity (§4).
 
-Not known: does nested virtualization work with spot instances? The AWS documentation does not say it. Spike S-1
-examines it first, because the concept depends on it.
+Spike S-1 (plans/spikes/s1-nested-kvm.md): nested virtualization works on spot instances. A NixOS VM test with two
+nodes runs about 1.4 times slower than on a local KVM host. `eu-north-1` (Stockholm) has no `m8i`; `eu-central-1`
+has `m8i`, `c8i` and `r8i` in all three zones.
 
 Default size of a worker: `m8i.4xlarge` (16 vCPUs, 64 GiB). A NixOS VM test with some nodes needs some GiB of memory
 for each node. The operator sets the size for each pool.
@@ -42,8 +43,8 @@ nixda uses `RunInstances` with one instance for each call:
 
 `RunInstances` is simple and gives a clear error for each instance type (`InsufficientInstanceCapacity`).
 `CreateFleet` (type `instant`, allocation `price-capacity-optimized`) is better for spot capacity. It needs a launch
-template. Spike S-1 examines whether `CreateFleet` accepts the CPU option for nested virtualization. If yes, it is the
-better choice for Phase 2 (question 7).
+template. Spike S-1 showed that `CreateFleet` accepts the CPU option for nested virtualization. Thus, Phase 2 uses
+`CreateFleet` (instant, spot, all subnets of the pool as overrides).
 
 ## 3. The boot time
 
@@ -105,6 +106,8 @@ The IAM policy of the coordinator (an instance profile, or keys of an IAM user w
 
 - `ec2:RunInstances` and `ec2:CreateTags` only with the tag `nixda:coordinator = <id>` in the request
   (`aws:RequestTag`), only for the permitted AMIs, subnets and security groups, and only for `c8i`, `m8i`, `r8i` types.
+- `ec2:CreateFleet` and `ec2:CreateLaunchTemplate`: the tag condition applies only to the new fleet and the new
+  template. AWS also authorizes `CreateFleet` against the subnets, the launch template and the image (S-1 §3.4).
 - `ec2:TerminateInstances` only for instances with the tag `nixda:coordinator = <id>` (`aws:ResourceTag`).
 - `ec2:Describe*` (instances, spot price history, images).
 - `iam:PassRole` is not necessary (workers have no role).
