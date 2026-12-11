@@ -249,21 +249,6 @@ condition on a tag requires the value of this coordinator (not only the key, as 
 - The security groups and the FIS templates have the tag `nixda:coordinator=nixda-e2e` (the permission set
   `NixdaSpikes` needs the tag key). The coordinator `nixda-dev` does not change them.
 
-### 3.3 The exit test with an EC2 coordinator (decided by the agent, 2026-12-11)
-
-- The coordinator ID stays `nixda-dev`: the AMI of the workers (tag `nixda:coordinator`) stays usable. The local VM
-  and the EC2 coordinator do not run at the same time.
-- The operator applies the OpenTofu example with an administrator role (question 17): `aws-e2e ec2-plan` prints the
-  commands. The instance gets the official NixOS AMI (legacy BIOS) and the new optional key pair
-  (`coordinator_ssh_key`, the root key of `aws-e2e`).
-- `aws-e2e ec2-run` finds the instance, the subnets and the security group of the workers by the tag `nixda:infra`.
-  It copies the values of the run to `/var/lib/nixda-e2e`, copies `nixosConfigurations.ec2-coordinator` with
-  `nix copy --substitute-on-destination`, and switches (S-3 option B). The credentials come from the instance
-  profile; the workers have `connect = private`. Then the steps 4 to 7 of §3, as with the VM.
-- The cleanup stops the daemon and deletes the workers and the launch template; the operator then runs
-  `tofu destroy`.
-- Cost estimate: below 0.50 USD (the coordinator `m8i.large` on demand for about one hour, the workers, FIS).
-
 ### 3.2 Results of the first runs (2026-12-11)
 
 | Run | Result | Cause and fix |
@@ -289,6 +274,21 @@ Run 3 (steps 0 to 5 of §3, with the local coordinator):
   subnets of the default VPC give public addresses with the overrides of `CreateFleet` (`connect = public`).
 - The test is a NixOS VM test of nixda (`nix/e2e/test.nix`), not of nixpkgs: the tests of nixpkgs are in the public
   cache, and the worker would then not build them.
+
+### 3.3 The exit test with an EC2 coordinator (decided by the agent, 2026-12-11)
+
+- The coordinator ID stays `nixda-dev`: the AMI of the workers (tag `nixda:coordinator`) stays usable. The local VM
+  and the EC2 coordinator do not run at the same time.
+- The operator applies the OpenTofu example with an administrator role (question 17): `aws-e2e ec2-plan` prints the
+  commands. The instance gets the official NixOS AMI (legacy BIOS) and the new optional key pair
+  (`coordinator_ssh_key`, the root key of `aws-e2e`).
+- `aws-e2e ec2-run` finds the instance, the subnets and the security group of the workers by the tag `nixda:infra`.
+  It copies the values of the run to `/var/lib/nixda-e2e`, copies `nixosConfigurations.ec2-coordinator` with
+  `nix copy --substitute-on-destination`, and switches (S-3 option B). The credentials come from the instance
+  profile; the workers have `connect = private`. Then the steps 4 to 7 of §3, as with the VM.
+- The cleanup stops the daemon and deletes the workers and the launch template; the operator then runs
+  `tofu destroy`.
+- Cost estimate: below 0.50 USD (the coordinator `m8i.large` on demand for about one hour, the workers, FIS).
 
 ## 4. Risks
 
