@@ -9,11 +9,13 @@ set -euo pipefail
 export AWS_PROFILE=${AWS_PROFILE:-nixda} AWS_REGION=${AWS_REGION:-eu-central-1} AWS_PAGER=""
 cd "$(dirname "$0")"
 type=${TYPE:-m8i.large}
+image=${IMAGE:-s2-image} # or s2-image-bios
 lt=nixda-spike-s2
 tagv=spike-s2
 state=$PWD/.state && mkdir -p "$state"
 filter="Name=tag:nixda:coordinator,Values=$tagv"
 ms() { date +%s.%N | cut -c1-14; }
+bc() { awk "BEGIN { printf \"%.2f\\n\", $(cat) }"; } # bc is not in every shell
 
 cleanup() {
   ids=$(aws ec2 describe-instances --filters "$filter" \
@@ -33,9 +35,9 @@ case ${1:-} in
 --cleanup) cleanup; exit ;;
 '')
   root=$(git rev-parse --show-toplevel)
-  nix build "$root#legacyPackages.x86_64-linux.spikes.s2-image" -o "$state/image"
+  nix build "$root#legacyPackages.x86_64-linux.spikes.$image" -o "$state/$image"
   (cd "$root" && nix develop -c go -C spikes/s2-image/upload build -o "$state/upload" .)
-  img=$(echo "$state"/image/*.img)
+  img=$(echo "$state/$image"/*.img)
   echo "image: $img ($(du -h --apparent-size "$img" | cut -f1), on disk $(du -h "$img" | cut -f1))"
   python3 - "$img" <<'PY' 2>/dev/null || echo "(python3 is missing: no block count)"
 import sys
@@ -48,22 +50,22 @@ print(f"blocks: {n} of 512 KiB, {n - z} with data ({(n - z) / 2:.0f} MiB to uplo
 PY
   exit ;;
 --upload)
-  img=$(echo "$state"/image/*.img)
-  label=$(jq -r .label "$state"/image/nix-support/image-info.json)
+  img=$(echo "$state/$image"/*.img)
+  label=$(jq -r .label "$state/$image"/nix-support/image-info.json)-$(jq -r .boot_mode "$state/$image"/nix-support/image-info.json)
   t0=$(ms)
   snap=$("$state/upload" -tag "$tagv" "$img" | tail -n1)
   t1=$(ms)
   aws ec2 wait snapshot-completed --snapshot-ids "$snap"
   t2=$(ms)
   ami=$(aws ec2 register-image --name "nixda-spike-s2-$label-$(date +%s)" \
-    --architecture x86_64 --boot-mode uefi --ena-support --virtualization-type hvm --imds-support v2.0 \
+    --architecture x86_64 --boot-mode "$(jq -r .boot_mode "$state/$image"/nix-support/image-info.json)" --ena-support --virtualization-type hvm --imds-support v2.0 \
     --root-device-name /dev/xvda \
     --block-device-mappings "DeviceName=/dev/xvda,Ebs={SnapshotId=$snap,VolumeType=gp3,DeleteOnTermination=true}" \
     --tag-specifications "ResourceType=image,Tags=[{Key=nixda:coordinator,Value=$tagv},{Key=nixda:image,Value=$label}]" \
     --query ImageId --output text)
   aws ec2 wait image-available --image-ids "$ami"
   t3=$(ms)
-  echo "$ami" > "$state/ami"
+  echo "$ami" > "$state/ami-$image"
   echo "RESULT upload=$(bc <<<"$t1-$t0")s snapshot-completed=$(bc <<<"$t2-$t1")s ami-available=$(bc <<<"$t3-$t2")s total=$(bc <<<"$t3-$t0")s"
   echo "snapshot $snap, AMI $ami"
   exit ;;
@@ -71,7 +73,7 @@ PY
 *) echo "unknown option $1"; exit 2 ;;
 esac
 
-ami=$(cat "$state/ami")
+ami=$(cat "$state/ami-$image")
 # The launch template (free). Spot is set in CreateFleet. No user data, no key, no open port.
 aws ec2 delete-launch-template --launch-template-name "$lt" >/dev/null 2>&1 || true
 tags="[{Key=nixda:coordinator,Value=$tagv},{Key=Name,Value=$lt}]"
@@ -106,7 +108,8 @@ echo "$id" > "$state/instance"
 echo "request $(date -u -d @"$treq" +%T.%3N)Z, CreateFleet returned after $(bc <<<"$tresp-$treq")s: $id"
 
 # Poll the state every second until running, then the console every 2 s until S2-DONE (maximum 10 minutes).
-trun="" tready="" : > "$state/console.txt"
+trun="" tready="" tdown=""
+: > "$state/console.txt"
 for _ in $(seq 1 400); do
   now=$(ms)
   if [ -z "$trun" ]; then
@@ -122,10 +125,10 @@ for _ in $(seq 1 400); do
   grep -a '^S2 ' <<<"$out" | grep -vxFf "$state/console.txt" | tee -a "$state/console.txt" || true
   grep -q 'S2-DONE' "$state/console.txt" && break
   st=$(aws ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].State.Name' --output text)
-  case $st in shutting-down|terminated) echo "instance $st"; break ;; esac
+  case $st in shutting-down|terminated) tdown=$now; echo "instance $st after $(bc <<<"$tdown-$treq")s"; break ;; esac
   sleep 2
 done
 aws ec2 describe-instances --instance-ids "$id" \
   --query 'Reservations[0].Instances[0].[InstanceType,Placement.AvailabilityZone,InstanceLifecycle,LaunchTime]' --output text
-echo "RESULT request=$(date -u -d @"$treq" +%T.%3N)Z running=+$(bc <<<"${trun:-0}-$treq")s console-ready=+$(bc <<<"${tready:-0}-$treq")s"
+echo "RESULT request=$(date -u -d @"$treq" +%T.%3N)Z running=+$(bc <<<"${trun:-0}-$treq")s console-ready=+$(bc <<<"${tready:-$treq}-$treq")s shutting-down=+$(bc <<<"${tdown:-$treq}-$treq")s"
 grep -a 'READY' "$state/console.txt" || true

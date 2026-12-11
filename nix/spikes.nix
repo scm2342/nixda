@@ -3,7 +3,7 @@
 { inputs, ... }:
 {
   perSystem =
-    { pkgs, ... }:
+    { pkgs, config, ... }:
     let
       s4hook = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
         pname = "s4-hook";
@@ -26,6 +26,32 @@
             inherit (pkgs.stdenv.hostPlatform) system;
             modules = [ ../spikes/s2-image/image.nix ];
           }).config.system.build.amazonImage;
+        # S-2: the same image with legacy BIOS (the console of the UEFI image stays empty on EC2).
+        s2-image-bios =
+          (inputs.nixpkgs.lib.nixosSystem {
+            inherit (pkgs.stdenv.hostPlatform) system;
+            modules = [
+              ../spikes/s2-image/image.nix
+              { ec2.efi = pkgs.lib.mkForce false; }
+            ];
+          }).config.system.build.amazonImage;
+        # S-2: boot the image locally with UEFI (OVMF) and an NVMe disk, as on Nitro; $out/serial.log is ttyS0.
+        s2-boot =
+          pkgs.runCommand "s2-boot"
+            {
+              nativeBuildInputs = [ pkgs.qemu_kvm ];
+              requiredSystemFeatures = [ "kvm" ];
+            }
+            ''
+              mkdir $out
+              img=$(echo ${config.legacyPackages.spikes.s2-image}/*.img)
+              qemu-img create -q -f qcow2 -F raw -b "$img" disk.qcow2
+              timeout 300 qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 2048 \
+                -drive if=pflash,format=raw,readonly=on,file=${pkgs.OVMF.fd}/FV/OVMF.fd \
+                -drive file=disk.qcow2,if=none,id=d -device nvme,drive=d,serial=nixda \
+                -nic user,model=virtio-net-pci -display none -serial file:$out/serial.log -no-reboot \
+                || echo "qemu exit $?" >> $out/serial.log
+            '';
       };
     };
 }
