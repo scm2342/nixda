@@ -425,10 +425,11 @@ func TestOperatorTerminate(t *testing.T) {
 func TestAdopt(t *testing.T) {
 	e := newEnv(t, testConfig())
 	e.p.listed = []provider.Instance{{ID: "i-old", Pool: "kvm", Address: "10.0.9.9", HostKey: "k"},
-		{ID: "i-foreign", Pool: "removed-pool"}}
+		{ID: "i-foreign", Pool: "removed-pool", HostKey: "k"}, {ID: "i-nokey", Pool: "kvm", Address: "10.0.9.8"}}
 	e.d.Adopt(e.ctx)
 	e.d.ProbeBooting(e.ctx)
-	if e.states()["ready"] != 1 || len(e.p.terminated) != 1 || e.p.terminated[0] != "i-foreign" {
+	if e.states()["ready"] != 1 || len(e.p.terminated) != 2 || e.p.terminated[0] != "i-foreign" ||
+		e.p.terminated[1] != "i-nokey" {
 		t.Fatalf("states %v terminated %v", e.states(), e.p.terminated)
 	}
 }

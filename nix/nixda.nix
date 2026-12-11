@@ -1,4 +1,4 @@
-# The nixda binary (ADR-0004): static, without cgo. No Go dependencies outside the standard library (vendorHash null).
+# The nixda binary (ADR-0004): static, without cgo. The only Go dependency is the AWS SDK (plans/09 §2.1).
 {
   lib,
   buildGoModule,
@@ -11,11 +11,12 @@ buildGoModule {
     root = ../.;
     fileset = lib.fileset.unions [
       ../go.mod
+      ../go.sum
       ../cmd
       ../internal
     ];
   };
-  vendorHash = null;
+  vendorHash = "sha256-NAG87h6CIYwyiXqfMYeuKV/+e0OjvZmOn45IcJU9a1s=";
   subPackages = [ "cmd/nixda" ];
   env.CGO_ENABLED = 0;
   ldflags = [

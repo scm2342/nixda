@@ -77,6 +77,20 @@ type Intervals struct {
 // Providers has the configuration of each provider.
 type Providers struct {
 	Static *Static `json:"static,omitempty"`
+	AWS    *AWS    `json:"aws,omitempty"`
+}
+
+// AWS is the provider of EC2 instances (plans/03, plans/09 §2.1). The credentials come from the environment (the
+// default chain of the AWS SDK: an instance profile, AWS_PROFILE, and so on).
+type AWS struct {
+	Region string `json:"region"`
+	// SubnetIDs: the subnets of the workers; CreateFleet selects one (one subnet for each availability zone).
+	SubnetIDs []string `json:"subnetIds"`
+	// SecurityGroupIDs: the security groups of the workers (in: SSH from the coordinator; 03 §5).
+	SecurityGroupIDs []string `json:"securityGroupIds"`
+	// Connect is the address that the coordinator uses: "private" (default; the coordinator is in the VPC) or
+	// "public" (the coordinator is outside AWS, for example the host of the operator during the development).
+	Connect string `json:"connect,omitempty"`
 }
 
 // Static is the provider of fixed hosts.
@@ -110,6 +124,13 @@ type Pool struct {
 	Cores int `json:"cores,omitempty"`
 	// HeartbeatMaxAge: a cloud worker shuts down without a heartbeat for this time (default 15m; plans/02 §6).
 	HeartbeatMaxAge Duration `json:"heartbeatMaxAge,omitempty"`
+
+	// Only the provider aws (plans/03 §2).
+	InstanceTypes []string `json:"instanceTypes,omitempty"` // CreateFleet selects one (question 14)
+	Market        string   `json:"market,omitempty"`        // spot (default) or on-demand
+	ImageID       string   `json:"imageId,omitempty"`       // the AMI, or:
+	ImageTag      string   `json:"imageTag,omitempty"`      // the newest AMI of the coordinator with this nixda:image tag
+	VolumeSize    int      `json:"volumeSize,omitempty"`    // GiB of the root volume (default 200)
 }
 
 // Load reads and checks a configuration file.
@@ -157,6 +178,13 @@ func (c *Config) Defaults() {
 		def(&p.MaxLifetime, Duration(12*time.Hour))
 		def(&p.BootTimeout, Duration(5*time.Minute))
 		def(&p.HeartbeatMaxAge, Duration(15*time.Minute))
+		if p.Provider == "aws" {
+			def(&p.Market, "spot")
+			def(&p.VolumeSize, 200)
+		}
+	}
+	if a := c.Providers.AWS; a != nil {
+		def(&a.Connect, "private")
 	}
 }
 
@@ -192,8 +220,18 @@ func (c *Config) Check() error {
 			if c.Providers.Static == nil {
 				errs = append(errs, fmt.Errorf("pool %s: the provider static has no configuration", p.Name))
 			}
+		case "aws":
+			errs = append(errs, c.checkAWSPool(&p)...)
 		default:
 			errs = append(errs, fmt.Errorf("pool %s: unknown provider %q", p.Name, p.Provider))
+		}
+	}
+	if a := c.Providers.AWS; a != nil {
+		if a.Region == "" || len(a.SubnetIDs) == 0 || len(a.SecurityGroupIDs) == 0 {
+			errs = append(errs, errors.New("providers.aws: region, subnetIds and securityGroupIds are necessary"))
+		}
+		if a.Connect != "private" && a.Connect != "public" {
+			errs = append(errs, fmt.Errorf("providers.aws: connect must be private or public, not %q", a.Connect))
 		}
 	}
 	if s := c.Providers.Static; s != nil {
@@ -209,6 +247,32 @@ func (c *Config) Check() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (c *Config) checkAWSPool(p *Pool) []error {
+	var errs []error
+	bad := func(f string, a ...any) {
+		errs = append(errs, fmt.Errorf("pool %s: "+f, append([]any{p.Name}, a...)...))
+	}
+	if c.Providers.AWS == nil {
+		bad("the provider aws has no configuration")
+	}
+	if c.SSHPublicKey == "" {
+		bad("the provider aws needs sshPublicKey (the boot data of the workers)")
+	}
+	if len(p.InstanceTypes) == 0 {
+		bad("instanceTypes is empty")
+	}
+	if (p.ImageID == "") == (p.ImageTag == "") {
+		bad("set exactly one of imageId and imageTag")
+	}
+	if p.Market != "spot" && p.Market != "on-demand" {
+		bad("market must be spot or on-demand, not %q", p.Market)
+	}
+	if p.VolumeSize < 8 {
+		bad("volumeSize must be at least 8 GiB")
+	}
+	return errs
 }
 
 // Matches tells if the pool can build a derivation for the system with the required features.

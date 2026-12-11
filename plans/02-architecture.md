@@ -244,13 +244,14 @@ services.nixda = {
   signingKeyFile = "/run/secrets/nixda-signing-key";
   users.alice.sshKeys = [ "ssh-ed25519 …" ];
   limits = { maxVcpus = 256; maxInstanceHoursPerDay = 200; };
-  providers.aws = { region = "eu-central-1"; subnetIds = [ "subnet-…" ]; securityGroupId = "sg-…"; };
+  providers.aws = { region = "eu-central-1"; subnetIds = [ "subnet-…" ]; securityGroupIds = [ "sg-…" ]; };
   pools.x86-kvm = {
     provider = "aws";
     system = "x86_64-linux";
     features = [ "kvm" "nixos-test" "big-parallel" "benchmark" ];
     instanceTypes = [ "m8i.4xlarge" "c8i.4xlarge" "r8i.4xlarge" ];  # AWS selects (question 14)
     market = "spot";
+    imageTag = "worker";  # the newest AMI with this tag (09 §2.3)
     maxWorkers = 4;
     minWorkers = 0;
     maxJobs = 4;  # slots of a worker

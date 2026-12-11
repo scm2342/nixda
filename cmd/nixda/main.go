@@ -14,12 +14,16 @@ import (
 	"text/tabwriter"
 	"time"
 
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+
 	"github.com/scm2342/nixda/internal/api"
 	"github.com/scm2342/nixda/internal/config"
 	"github.com/scm2342/nixda/internal/daemon"
 	"github.com/scm2342/nixda/internal/hook"
 	"github.com/scm2342/nixda/internal/mcp"
 	"github.com/scm2342/nixda/internal/provider"
+	awsprovider "github.com/scm2342/nixda/internal/provider/aws"
 	"github.com/scm2342/nixda/internal/provider/static"
 	"github.com/scm2342/nixda/internal/worker"
 )
@@ -101,16 +105,24 @@ func serve(ctx context.Context, args []string) error {
 	if err := os.MkdirAll(cfg.StateDir, 0o750); err != nil {
 		return err
 	}
+	log := logger()
 	providers := map[string]provider.Provider{}
 	if cfg.Providers.Static != nil {
 		providers["static"] = static.New(cfg.Providers.Static, time.Now)
+	}
+	if a := cfg.Providers.AWS; a != nil {
+		// The credentials: the default chain of the AWS SDK (instance profile, AWS_PROFILE, environment).
+		ac, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(a.Region))
+		if err != nil {
+			return fmt.Errorf("aws: %w", err)
+		}
+		providers["aws"] = awsprovider.New(ec2.NewFromConfig(ac), *a, cfg.CoordinatorID, log)
 	}
 	prober := daemon.SSHProber{SSH: cfg.SSH, KeyFile: cfg.SSHKeyFile, User: cfg.WorkerUser,
 		Dir: filepath.Join(cfg.StateDir, "known-hosts")}
 	if err := os.MkdirAll(prober.Dir, 0o700); err != nil {
 		return err
 	}
-	log := logger()
 	log.Info("nixda serve", "version", Version, "coordinator", cfg.CoordinatorID, "pools", len(cfg.Pools))
 	d := daemon.New(cfg, providers, prober, time.Now, log)
 	go d.Run(ctx)

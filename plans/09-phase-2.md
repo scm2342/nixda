@@ -10,7 +10,7 @@ provider `aws`, the worker image, the cost guards, the metrics and the MCP serve
 |------|---------|------|
 | a | Provider interface for clouds: boot data, a new host key for each worker, instance details (type, zone, market, launch time), error classes (no capacity, quota, permanent), events (spot notice, rebalance) | unit tests with the fake provider |
 | b | `nixda mcp` (IDEA-0007): an MCP server (stdio) on the Unix socket; read tools first | unit tests; VM test `basic` (subtest) |
-| c | `internal/provider/aws`: launch templates, `CreateFleet`, `TerminateInstances`, `DescribeInstances` by tag, the error mapping | unit tests against a fake EC2 endpoint |
+| c | `internal/provider/aws`: launch templates, `CreateFleet`, `TerminateInstances`, `DescribeInstances` by tag, the error mapping | unit tests with a fake EC2 API |
 | d | The worker on AWS: boot data from the metadata service, the spot watcher, `nixosConfigurations.worker-aws`, `packages.worker-image-aws` | VM tests with a fake metadata service; boot check of the image (QEMU, OVMF, NVMe) |
 | e | `nixda aws upload-image`, `nixda aws images list|prune`; the image of a pool by ID or by tag | unit tests against fake EBS and EC2 endpoints; one upload on AWS (level C) |
 | f | The daemon on AWS: spot notice and rebalance → `draining`; launch errors → back-off and fallback; the comparison with the cloud; the cost guards | unit tests with a fake clock |
@@ -24,6 +24,8 @@ Status: step a done (2026-12-11): `internal/bootdata`, `internal/sshkey` (ed2551
 without a dependency), the provider interface (`LaunchSpec` with boot data, `ErrPermanent`, instance details), the
 heartbeat report with the spot events (02 §8), `nixda status` with the reason, the type and the error of a pool.
 Step b done (2026-12-11): `nixda mcp` (§2.5).
+Step c done (2026-12-11): `internal/provider/aws`, the configuration of the provider and of its pools (§2.1), the
+AWS SDK as the first dependency.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
@@ -40,12 +42,25 @@ Step b done (2026-12-11): `nixda mcp` (§2.5).
   or `ec2:DescribeInstanceAttribute` in the account can read it. The key is valid only for this one worker, and only
   the coordinator trusts it. The deletion of the version after the launch makes the time shorter. The account of
   nixda is in the trust domain of the operator (02 §7.1).
-- One launch template for each pool: `nixda-<coordinator>-<pool>`, with the tags of 03 §6. The daemon makes it at
-  the start, and makes a new default version when the configuration of the pool changes.
+- One launch template for each pool: `nixda-<coordinator>-<pool>`, with the tags of 03 §6. The provider makes it at
+  the first launch of the pool. Each version of a worker has the full launch data (not only the user data), so a
+  change of the configuration needs no change of the template.
+- The AWS SDK for Go v2 (`aws-sdk-go-v2`: `config`, `service/ec2`; license Apache-2.0) is the first dependency of
+  nixda. The signatures (SigV4) and the chain of the credentials (SSO, instance profile) are security code; nixda
+  does not implement them itself (ADR-0002). The binary has 12 MB.
+- The public host key of the worker is also in the tag `nixda:host-key` of the instance. After a restart, the daemon
+  reads it (`List`) and can use the running workers without trust on first use. A VM without this tag is terminated.
+- The configuration (02 §9): `providers.aws` = `region`, `subnetIds`, `securityGroupIds`, `connect` (`private`,
+  default: the coordinator is in the VPC; `public`: the coordinator is outside AWS, for example during the
+  development). A public address comes from the setting of the subnet (`MapPublicIpOnLaunch`), not from the launch
+  template. The pools: `instanceTypes`, `market` (`spot`, default, or `on-demand`), `imageId` or `imageTag`,
+  `volumeSize` (default 200 GiB). The provider waits a maximum of 60 s for the address of a new instance; then it
+  terminates the instance.
 - Errors: `InsufficientInstanceCapacity`, `MaxSpotInstanceCountExceeded`, `VcpuLimitExceeded` and an empty fleet
-  without an error are "no capacity" (back-off, 03 §4). An error of the permissions or of the parameters is
-  permanent: the pool goes to the state `error`, `nixda status` shows the message, and the daemon tries again only
-  after 15 minutes.
+  without an error are "no capacity" (back-off, 03 §4). A fleet with a capacity error for one override is also "no
+  capacity". Throttling and server errors are transient (back-off). An error of the permissions or of the parameters
+  (codes `Invalid…`, `Unauthorized…`, `AuthFailure`, `MissingParameter`, `OptInRequired`) is permanent: the pool
+  goes to the state `error`, `nixda status` shows the message, and the daemon tries again only after 15 minutes.
 
 ### 2.2 The worker on AWS
 
@@ -91,7 +106,7 @@ Step b done (2026-12-11): `nixda mcp` (§2.5).
   (drain, terminate) only with `--allow-changes`. Build logs and journals are marked as untrusted data.
 - An own small implementation of the stdio transport (`internal/mcp`), not the Go SDK for MCP: JSON-RPC 2.0 with one
   message on each line, and only `initialize`, `ping`, `tools/list` and `tools/call`. Thus nixda stays without a
-  dependency outside the standard library (ADR-0004), with less risk in the supply chain (ADR-0002).
+  dependency for the MCP server (ADR-0004), with less risk in the supply chain (ADR-0002).
 - The tools of step b: `status`, `pools`, `workers`, `queue`, `why_waiting`; with `--allow-changes` also
   `drain_worker` and `terminate_worker`. The journal of a worker and the metrics come in step g (they need a new
   endpoint of the daemon API).
@@ -103,8 +118,8 @@ and the findings of the spikes:
 
 - `ec2:CreateFleet` on the fleet with `aws:RequestTag`, and on the existing resources (S-1 §3.4); `ec2:RunInstances`
   with the instance types and the tag; `ec2:CreateTags` only at creation.
-- `ec2:CreateLaunchTemplate`, `ec2:CreateLaunchTemplateVersion`, `ec2:DeleteLaunchTemplateVersions`,
-  `ec2:ModifyLaunchTemplate` only for templates with the tag.
+- `ec2:CreateLaunchTemplate` with the tag, `ec2:CreateLaunchTemplateVersion` and `ec2:DeleteLaunchTemplateVersions`
+  only for templates with the tag; `ec2:DescribeLaunchTemplates`.
 - `ec2:TerminateInstances` only with `aws:ResourceTag/nixda:coordinator`.
 - For `upload-image`: `ebs:StartSnapshot` with the tag, `ebs:PutSnapshotBlock` and `ebs:CompleteSnapshot` on tagged
   snapshots, `ec2:RegisterImage` on the image (tag) and on tagged snapshots (S-2 §3.4), `ec2:DeregisterImage` and

@@ -664,8 +664,8 @@ phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spik
            "ready.", TEAL_LIGHT, TEAL),
           ("Phase 1 – 0.1", "The core without a cloud", "Done: nixda serve, build-hook (proxy, replay), worker, "
            "status; provider static; NixOS modules; VM tests basic, worker-lost, dead-man.", SAND_LIGHT, AMBER),
-          ("Phase 2 – 0.2", "AWS on demand", "Provider aws, worker image, upload, start from 0, idle timeout, "
-           "dead-man check, cost guards, OpenTofu example, metrics, MCP server.", TEAL_LIGHT, TEAL),
+          ("Phase 2 – 0.2", "AWS on demand", "In work: boot data, nixda mcp, provider aws done; next the worker "
+           "image, upload, cost guards, OpenTofu example, metrics.", TEAL_LIGHT, TEAL),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
            "coordinator on Kubernetes.", GREY_LIGHT, GREY)]
 for i, (p, t, d, f, l) in enumerate(phases):
@@ -683,17 +683,17 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
+    "Phase 2 (plan 09), steps a–c: boot data and host keys, nixda mcp, provider aws (fake EC2 tests)",
     "!Not done",
-    "AWS: only the spikes (nested KVM on spot; own AMI 35 s; spot notice 2 min before the stop)",
+    "AWS: no run of nixda yet, only the spikes (nested KVM on spot; own AMI 35 s; spot notice 2 min)",
     "No metrics yet",
 ], size=16)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
-    "Phase 2 (AWS on demand, plan 09):",
-    (1, "provider aws: CreateFleet spot, prepared AMI (35 s to SSH)"),
-    (1, "worker image + upload (EBS direct API), boot data"),
-    (1, "spot notice → draining, cost guards; end-to-end test with FIS"),
-    (1, "nixda mcp: an MCP server for debugging (IDEA-0007)"),
+    "Phase 2 (AWS on demand, plan 09), steps d–i:",
+    (1, "worker on AWS: boot data from IMDS, spot watcher, image"),
+    (1, "upload of the image (EBS direct API)"),
+    (1, "cost guards, metrics; end-to-end test with FIS"),
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",
     "The internal hook protocol of Nix changes → pinned Nix, VM tests",

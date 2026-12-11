@@ -8,18 +8,22 @@
         root = ../.;
         fileset = pkgs.lib.fileset.unions [
           ../go.mod
+          ../go.sum
           ../cmd
           ../internal
           ../.golangci.yml
         ];
       };
+      # The Go dependencies (the AWS SDK) of the package, for the checks without network.
+      vendor = config.packages.nixda.goModules;
       # A check that runs a command on the Go source, with the Go caches in the build directory.
       goCheck =
         name: inputs: script:
         pkgs.runCommand name { nativeBuildInputs = [ go ] ++ inputs; } ''
           export HOME=$TMPDIR GOCACHE=$TMPDIR/go-build GOPATH=$TMPDIR/go GOLANGCI_LINT_CACHE=$TMPDIR/lint
-          export CGO_ENABLED=0 GOFLAGS=-mod=mod GOTOOLCHAIN=local
+          export CGO_ENABLED=0 GOFLAGS=-mod=vendor GOTOOLCHAIN=local
           cp -r ${src} src && chmod -R u+w src && cd src
+          cp -r ${vendor} vendor && chmod -R u+w vendor
           ${script}
           touch $out
         '';
@@ -42,7 +46,7 @@
         worker-lost = pkgs.testers.runNixOSTest (import ./tests/worker-lost.nix { inherit pkgs self; });
         dead-man = pkgs.testers.runNixOSTest (import ./tests/dead-man.nix { inherit pkgs self; });
         gofmt = goCheck "gofmt" [ ] ''
-          bad=$(gofmt -l .)
+          bad=$(gofmt -l cmd internal)
           if [ -n "$bad" ]; then echo "not formatted: $bad"; exit 1; fi
         '';
       };

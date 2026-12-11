@@ -128,7 +128,8 @@ func (d *Daemon) wake() {
 }
 
 // Adopt reads the VMs of all providers (after a start of the daemon) and adds them as booting: the boot probe makes
-// them ready, or they are removed after the boot timeout. VMs of an unknown pool are terminated.
+// them ready, or they are removed after the boot timeout. VMs of an unknown pool and VMs without a host key are
+// terminated.
 func (d *Daemon) Adopt(ctx context.Context) {
 	for name, p := range d.providers {
 		insts, err := p.List(ctx)
@@ -138,8 +139,15 @@ func (d *Daemon) Adopt(ctx context.Context) {
 		}
 		for _, inst := range insts {
 			pool := d.pool(inst.Pool)
-			if pool == nil || pool.Provider != name {
-				d.log.Warn("terminate a VM of an unknown pool", "instance", inst.ID, "pool", inst.Pool)
+			reason := ""
+			switch {
+			case pool == nil || pool.Provider != name:
+				reason = "the pool is unknown"
+			case inst.HostKey == "":
+				reason = "it has no host key (no trust on first use)"
+			}
+			if reason != "" {
+				d.log.Warn("terminate a VM", "instance", inst.ID, "pool", inst.Pool, "reason", reason)
 				if err := p.Terminate(ctx, inst.ID); err != nil {
 					d.log.Error("terminate", "instance", inst.ID, "err", err)
 				}
