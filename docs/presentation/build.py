@@ -528,6 +528,7 @@ add_text(s, MARGIN, BODY_TOP, I(6.2), I(5.4), [
     "On-demand fallback: an option, default off (question 7).",
     "Spike S-1: nested virtualization works on spot; a VM test is about 1.4× slower than local KVM.",
     "Spike S-2: the prepared AMI boots in about 35 s from the request to SSH.",
+    "Spike S-3: NixOS AMI + switch 52 s, nixos-anywhere 111 s.",
 ], size=16)
 table(s, I(7.0), BODY_TOP, I(5.7), ["RunInstances", "Value"], [
     ["CpuOptions", "NestedVirtualization = enabled"],
@@ -659,8 +660,8 @@ table(s, MARGIN, BODY_TOP, W - 2 * MARGIN, ["ADR", "Decision", "Status"], [
 
 # 20 Roadmap
 s = new_slide("Roadmap", "plan 05")
-phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, spikes S-4, S-1, S-2 done. AWS account ready; "
-           "spikes S-3, S-5 next.", TEAL_LIGHT, TEAL),
+phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, spikes S-4, S-1, S-2, S-3 done. AWS account ready; "
+           "spike S-5 next.", TEAL_LIGHT, TEAL),
           ("Phase 1 – 0.1", "The core without a cloud", "Done: nixda serve, build-hook (proxy, replay), worker, "
            "status; provider static; NixOS modules; VM tests basic, worker-lost, dead-man.", SAND_LIGHT, AMBER),
           ("Phase 2 – 0.2", "AWS on demand", "Provider aws, worker image, upload, start from 0, idle timeout, "
@@ -678,18 +679,17 @@ s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
     "Concept: plans 01 to 08, ADR-0001 to ADR-0010, ideas 0001 to 0006",
-    "Questions 1 to 11 decided; spikes S-4, S-1 and S-2 done",
+    "Questions 1 to 11 decided; spikes S-4, S-1, S-2, S-3 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
     "!Not done",
-    "AWS: only spikes S-1 (m8i spot, nested KVM, CreateFleet) and S-2 (own AMI, ready in 35 s)",
+    "AWS: only spikes S-1 (nested KVM on spot), S-2 (own AMI: 35 s), S-3 (B: 52 s, C: 111 s)",
     "No metrics yet",
 ], size=16)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
     "AWS spikes (account eu-central-1 with SCPs and budget stop: ready):",
-    (1, "S-3: boot time of nixos-anywhere and of option B"),
     (1, "S-5: spot interruption with AWS FIS"),
     "Phase 2: provider aws, worker image, cost guards",
     "!Main risks",

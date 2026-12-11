@@ -19,6 +19,9 @@ host.
 S-2 done 2026-12-11 (`plans/spikes/s2-image.md`): the prepared image works; upload with the EBS direct API and tags;
 33 to 35 s from the request to an active `sshd`.
 
+S-3 done 2026-12-11 (`plans/spikes/s3-install.md`): option B (official NixOS AMI, `nix copy`, switch) 52 s, option
+C (nixos-anywhere on Debian) 111 s from the request to SSH on the new system. ADR-0008 (option A) stays.
+
 The spikes on AWS: Each spike is throwaway code in `spikes/<name>/` (a separate Go module or a Nix file), and a
 result in `plans/spikes/<name>.md`. The spikes on AWS cost money: the operator runs them, or permits them with a
 budget (an action of the user).
@@ -27,7 +30,7 @@ budget (an action of the user).
 |-------|----------|-----------|
 | S-1 (done) | Does nested virtualization work on `m8i` **spot** instances? Does a NixOS VM test run there, and how fast (compared with a local KVM host)? Does `CreateFleet` accept the CPU option? What do the spot prices look like? | yes |
 | S-2 (done) | The prepared image (04 option A): build, upload with the EBS direct API, register. The time from `RunInstances` to SSH ready. | yes |
-| S-3 | nixos-anywhere (04 option C) on a Debian image, and option B. The time to ready. | yes |
+| S-3 (done) | nixos-anywhere (04 option C) on a Debian image, and option B. The time to ready. | yes |
 | S-4 (done) | The build hook protocol of the pinned Nix: a hook in Go that answers `postpone` and `accept`. Remote store mode as a user that is not trusted. Remote builder mode: does `BuildDerivation` reach the hook (02 §3.3)? | no (VM test) |
 | S-5 | A spot interruption with AWS FIS: the notice in the metadata service, the time until the stop, what the client sees. | yes |
 

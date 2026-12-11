@@ -31,7 +31,7 @@ Decision (ADR-0008, question 6): **A** is the default for AWS. A start on demand
 nixos-anywhere in this case. The `nixda.worker` module is the same for all options; disko is only in option C.
 
 The spikes S-2 and S-3 measure the times. S-2 (`plans/spikes/s2-image.md`): option A gives 33 to 35 s from the
-request to an active `sshd`.
+request to an active `sshd`. S-3 (`plans/spikes/s3-install.md`): option B 52 s, option C 111 s.
 
 ## 3. The image (option A)
 

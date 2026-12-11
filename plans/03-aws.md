@@ -60,7 +60,9 @@ With nixos-anywhere on a normal Linux image, the install adds some minutes (kexe
 reboot). Thus, the default is a prepared NixOS image (ADR-0008, refer to 04). Spikes S-2 and S-3 measure both.
 
 S-2 (2026-12-11, `plans/spikes/s2-image.md`): with a prepared image on `m8i.large` spot, `CreateFleet` to `running`
-takes about 5 s, and the request to an active `sshd` takes 33 to 35 s. Both targets are met.
+takes about 5 s, and the request to an active `sshd` takes 33 to 35 s. Both targets are met. S-3
+(`plans/spikes/s3-install.md`): option B (official NixOS AMI + switch) 52 s, option C (nixos-anywhere on Debian)
+111 s.
 
 ## 4. Spot instances
 
