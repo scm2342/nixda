@@ -524,19 +524,19 @@ add_text(s, MARGIN, BODY_TOP, I(6.2), I(5.4), [
     "A CPU option at launch: CpuOptions.NestedVirtualization = enabled.",
     "KVM is a supported L1 hypervisor. Slower than bare metal.",
     "!Spot",
-    "Default market spot. Fallback types c8i, r8i, then the next zone, then wait.",
+    "CreateFleet spot, price-capacity-optimized over m8i, c8i, r8i and all zones; else wait (question 14).",
     "On-demand fallback: an option, default off (question 7).",
     "!Spikes",
     "S-1: nested KVM works on spot; VM test 1.4× slower. S-5: spot notice 2 min before the stop.",
     "To SSH: own AMI 35 s (S-2), NixOS AMI + switch 52 s, nixos-anywhere 111 s (S-3).",
 ], size=16)
-table(s, I(7.0), BODY_TOP, I(5.7), ["RunInstances", "Value"], [
+table(s, I(7.0), BODY_TOP, I(5.7), ["Launch template", "Value"], [
     ["CpuOptions", "NestedVirtualization = enabled"],
-    ["InstanceMarketOptions", "spot, one-time, terminate"],
+    ["Market", "spot (CreateFleet instant)"],
     ["InstanceInitiatedShutdown…", "terminate (dead-man check)"],
     ["MetadataOptions", "IMDSv2 only, hop limit 1"],
     ["IamInstanceProfile", "none"],
-    ["UserData", "boot data (host key, limits)"],
+    ["UserData", "boot data: one version per worker"],
     ["Root volume", "gp3, 200 GiB, delete on termination"],
     ["Tags", "nixda:coordinator, :pool, :worker"],
 ], [2.6, 3.1], size=12, row_h=0.5)
@@ -678,8 +678,8 @@ for i, (p, t, d, f, l) in enumerate(phases):
 s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
-    "Concept: plans 01 to 08, ADR-0001 to ADR-0010, ideas 0001 to 0007",
-    "Questions 1 to 11 decided; spikes S-1 to S-5 done",
+    "Concept: plans 01 to 09, ADR-0001 to ADR-0010, ideas 0001 to 0007",
+    "Questions 1 to 15 decided; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
@@ -689,7 +689,7 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
 ], size=16)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
-    "Phase 2 (AWS on demand):",
+    "Phase 2 (AWS on demand, plan 09):",
     (1, "provider aws: CreateFleet spot, prepared AMI (35 s to SSH)"),
     (1, "worker image + upload (EBS direct API), boot data"),
     (1, "spot notice → draining, cost guards; end-to-end test with FIS"),

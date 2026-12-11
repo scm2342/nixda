@@ -44,7 +44,8 @@ nixda uses `RunInstances` with one instance for each call:
 `RunInstances` is simple and gives a clear error for each instance type (`InsufficientInstanceCapacity`).
 `CreateFleet` (type `instant`, allocation `price-capacity-optimized`) is better for spot capacity. It needs a launch
 template. Spike S-1 showed that `CreateFleet` accepts the CPU option for nested virtualization. Thus, Phase 2 uses
-`CreateFleet` (instant, spot, all subnets of the pool as overrides).
+`CreateFleet` (instant, spot, all subnets of the pool as overrides). The parameters of the table above go into the
+launch template of the pool; the user data goes into a new template version for each worker (09 §2.1).
 
 ## 3. The boot time
 
@@ -66,8 +67,9 @@ takes about 5 s, and the request to an active `sshd` takes 33 to 35 s. Both targ
 
 ## 4. Spot instances
 
-- **Capacity**: when a type has no spot capacity (`InsufficientInstanceCapacity`), the pool manager tries the next
-  type of the list, then the next subnet. After all fail, it waits (exponential back-off, maximum 5 minutes). The
+- **Capacity**: `CreateFleet` with `price-capacity-optimized` over all types and subnets of the pool (question 14):
+  AWS selects the cheapest type with good capacity; the order of the list has no effect. When the fleet gets no
+  instance, the pool manager waits (exponential back-off, maximum 5 minutes). The
   builds wait in the queue. A pool can permit `on-demand` as the last fallback (`fallbackOnDemand`, default `false`,
   question 7).
 - **Interruption notice**: AWS gives a notice two minutes before the stop. It is in the metadata service of the worker

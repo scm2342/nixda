@@ -54,3 +54,33 @@ the decision. Do not renumber the questions.
     option: this user can add any content to the shared store (ADR-0002: integrity), so only for a trusted user.~~
     Decided 2026-12-10: strict by default; a trusted signing key for each user only as an option of the operator,
     default off (02 §3.3).
+
+## Phase 2
+
+12. ~~**Where does the coordinator run for the development and the level C tests?** (09 §3; 02 §2, question 4) The
+    production setup is an EC2 on-demand instance in the region of the workers. Recommendation: during the
+    development, the coordinator runs on the host of the operator (`nixda serve` in a local NixOS VM or in the
+    devshell), and the workers in AWS. The security group permits SSH only from the public address of this host
+    (as in the spikes S-3 and S-5). The exit test runs one time with the production setup (an EC2 coordinator from
+    the OpenTofu example). Alternative: always an EC2 coordinator (more realistic, but each test needs a deployment
+    and costs some cents more).~~
+    Decided 2026-12-11: the coordinator runs on the host of the operator during the development; the exit test
+    runs one time with an EC2 coordinator from the OpenTofu example (09 §3).
+13. ~~**Which AWS permissions do the agent and the level C tests use?** (09 §2.6; 03 §6) Recommendation: a new
+    permission set `NixdaCoordinator` with exactly the IAM policy of the coordinator
+    (`examples/aws/coordinator-policy.json`), plus the read permissions of the agent. Thus, the tests check the real
+    policy. The user makes it in Identity Center (an action of the user). Alternative: extend `NixdaSpikes` (less
+    work, but the tests do not check the policy of the coordinator).~~
+    Decided 2026-12-11: a new permission set `NixdaCoordinator` with the policy of the coordinator plus read
+    permissions (an action of the user; 09 §2.6).
+14. ~~**How does `CreateFleet` select the instance type?** (09 §2.1; 03 §4) 03 §4 says: the types of the pool in their
+    order. Recommendation: `price-capacity-optimized` over all types of the pool (the cheapest type with good
+    capacity; fewer interruptions). The order of the list then has no effect. Alternative:
+    `capacity-optimized-prioritized` (the order of the list is a priority, as in 03 §4).~~
+    Decided 2026-12-11: `price-capacity-optimized` over all types of the pool; the order of the list has no effect
+    (03 §4, 09 §2.1).
+15. ~~**Which budget may the level C tests of Phase 2 use?** (09 §3; 07 level C) Recommendation: 10 USD in total for
+    Phase 2. Each run reports its cost; the agent asks before a run that costs more than 1 USD. Alternative: the
+    agent asks before each run (as in Phase 0).~~
+    Decided 2026-12-11: 10 USD in total for the level C tests of Phase 2; each run reports its cost; the agent asks
+    before a run that costs more than 1 USD (09 §3).

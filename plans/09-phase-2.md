@@ -1,0 +1,127 @@
+# 09 – Phase 2: AWS on demand (release 0.2)
+
+This plan details Phase 2 of 05. It uses the results of the spikes S-1 to S-5 (`plans/spikes/`). The core of Phase 1
+(08) stays: the build hook, the daemon, the scheduler, the worker lifecycle, the moves of builds. Phase 2 adds the
+provider `aws`, the worker image, the cost guards, the metrics and the MCP server (IDEA-0007).
+
+## 1. Steps
+
+| Step | Content | Test |
+|------|---------|------|
+| a | Provider interface for clouds: boot data, a new host key for each worker, instance details (type, zone, market, launch time), error classes (no capacity, quota, permanent), events (spot notice, rebalance) | unit tests with the fake provider |
+| b | `nixda mcp` (IDEA-0007): an MCP server (stdio) on the Unix socket; read tools first | unit tests; VM test `basic` (subtest) |
+| c | `internal/provider/aws`: launch templates, `CreateFleet`, `TerminateInstances`, `DescribeInstances` by tag, the error mapping | unit tests against a fake EC2 endpoint |
+| d | The worker on AWS: boot data from the metadata service, the spot watcher, `nixosConfigurations.worker-aws`, `packages.worker-image-aws` | VM tests with a fake metadata service; boot check of the image (QEMU, OVMF, NVMe) |
+| e | `nixda aws upload-image`, `nixda aws images list|prune`; the image of a pool by ID or by tag | unit tests against fake EBS and EC2 endpoints; one upload on AWS (level C) |
+| f | The daemon on AWS: spot notice and rebalance → `draining`; launch errors → back-off and fallback; the comparison with the cloud; the cost guards | unit tests with a fake clock |
+| g | Metrics (Prometheus), `nixda status` with instance hours and a cost estimate; the MCP tools for these | unit tests; VM test |
+| h | The NixOS module options for AWS, the IAM policy of the coordinator as a file, the OpenTofu example (`examples/aws/`) | `check` (module evaluation, `tofu validate`) |
+| i | Level C tests (`aws-e2e`) and the exit test of 05 | on AWS, with the agreement of the user |
+
+The MCP server comes early (step b), so that the agent can use it to examine the daemon during steps c to i.
+
+## 2. Technical defaults (decided by the agent, 2026-12-11)
+
+### 2.1 The launch
+
+- `CreateFleet` (type `instant`, one instance, `DefaultTargetCapacityType` from the pool, allocation
+  `price-capacity-optimized`, question 14) with a launch template of the pool. Overrides: each instance type of the
+  pool × each subnet (S-1 §3.4).
+- `CreateFleet` cannot set the user data for each request. The boot data is different for each worker (its host
+  key, 04 §4). Thus, the daemon makes a **new version of the launch template for each worker** (with the user data),
+  launches with this version, and deletes the version after the launch. A template has a maximum of 10000 versions;
+  the deletion keeps the count low.
+- Security: the user data has the private host key of the worker. Principals with `ec2:DescribeLaunchTemplateVersions`
+  or `ec2:DescribeInstanceAttribute` in the account can read it. The key is valid only for this one worker, and only
+  the coordinator trusts it. The deletion of the version after the launch makes the time shorter. The account of
+  nixda is in the trust domain of the operator (02 §7.1).
+- One launch template for each pool: `nixda-<coordinator>-<pool>`, with the tags of 03 §6. The daemon makes it at
+  the start, and makes a new default version when the configuration of the pool changes.
+- Errors: `InsufficientInstanceCapacity`, `MaxSpotInstanceCountExceeded`, `VcpuLimitExceeded` and an empty fleet
+  without an error are "no capacity" (back-off, 03 §4). An error of the permissions or of the parameters is
+  permanent: the pool goes to the state `error`, `nixda status` shows the message, and the daemon tries again only
+  after 15 minutes.
+
+### 2.2 The worker on AWS
+
+- `nixda worker boot` (a service before `sshd`): it reads the boot data from the metadata service (IMDSv2, as root),
+  writes the host key and the authorized key, and the settings (`max-jobs`, `cores`, `heartbeatMaxAge`,
+  `hardDeadline`). Without boot data, the worker shuts down after 10 minutes (it cannot be used).
+- `nixda worker spot-watch`: it reads `spot/instance-action` and `events/recommendations/rebalance` every 5 seconds
+  and writes them to `/run/nixda-worker/spot.json`. The heartbeat command of 08 §4 gives this file to the daemon.
+  The worker monitor asks every 10 seconds on AWS (S-5: about 118 s from the notice to the stop).
+- The image: the Amazon image module of nixpkgs, raw, UEFI (S-2), the module `services.nixda-worker` and the AWS part
+  of it. The time to ready of S-2 is 33 to 35 s; a smaller image is optional work.
+- VM tests: a fake metadata service (a small HTTP server of the test, at `169.254.169.254` on the test network). It
+  gives the boot data, and on request a spot notice. Thus, the boot path and the spot notice have level B tests
+  without AWS.
+
+### 2.3 The images
+
+- `nixda aws upload-image <image>`: the code of S-2 (EBS direct API, blocks of zeros are not sent), then
+  `RegisterImage` (UEFI, ENA, IMDSv2 only) with the tags `nixda:coordinator`, `nixda:image` (the label) and
+  `nixda:system` (the store path of the worker system). It prints the AMI ID.
+- Phase 2 does not upload images automatically. The operator runs the command once for each new worker system (from
+  a host in AWS it is fast; from a home network it took 10 minutes for 2.5 GB in S-2).
+- A pool names its image by `imageId`, or by `imageTag` (the newest AMI with this `nixda:image` tag).
+- `nixda aws images prune` deletes the AMIs and snapshots of the coordinator that no pool uses and that are older
+  than 7 days.
+
+### 2.4 Cost guards and state
+
+- Limits of 02 §6: `maxWorkers` for each pool, `limits.maxVcpus` in total, `limits.maxInstanceHoursPerDay`.
+- The instance hours of the day (UTC) are in a small JSON file in the state directory (`StateDir`). This is not a
+  database: the cloud stays the source of truth for the workers (02 §2.2). After a restart, the daemon adds the
+  hours of the running workers from their launch times.
+- At the limit, the daemon starts no new workers. Waiting builds get `postpone` with a message for the client
+  ("the daily limit of instance hours is reached").
+- The cost estimate of `nixda status`: the instance hours of each type × the spot price (`DescribeSpotPriceHistory`,
+  cached for one hour).
+
+### 2.5 Metrics and MCP
+
+- Metrics: a Prometheus endpoint on `127.0.0.1:9469` (configurable), metrics of 02 §2.
+- `nixda mcp`: transport stdio, connects to the Unix socket (the same rights as the CLI). Read tools: status, pools,
+  workers, queue, leases, the reason for a wait, the journal of a worker (through SSH), metrics. Change tools
+  (drain, terminate) only with `--allow-changes`. Build logs and journals are marked as untrusted data.
+- The Go SDK for MCP (`github.com/modelcontextprotocol/go-sdk`), if its license and its size are acceptable;
+  otherwise a small own implementation of the stdio transport.
+
+### 2.6 IAM
+
+The IAM policy of the coordinator is a file in the repository (`examples/aws/coordinator-policy.json`), from 03 §6
+and the findings of the spikes:
+
+- `ec2:CreateFleet` on the fleet with `aws:RequestTag`, and on the existing resources (S-1 §3.4); `ec2:RunInstances`
+  with the instance types and the tag; `ec2:CreateTags` only at creation.
+- `ec2:CreateLaunchTemplate`, `ec2:CreateLaunchTemplateVersion`, `ec2:DeleteLaunchTemplateVersions`,
+  `ec2:ModifyLaunchTemplate` only for templates with the tag.
+- `ec2:TerminateInstances` only with `aws:ResourceTag/nixda:coordinator`.
+- For `upload-image`: `ebs:StartSnapshot` with the tag, `ebs:PutSnapshotBlock` and `ebs:CompleteSnapshot` on tagged
+  snapshots, `ec2:RegisterImage` on the image (tag) and on tagged snapshots (S-2 §3.4), `ec2:DeregisterImage` and
+  `ec2:DeleteSnapshot` on tagged resources.
+- `ec2:Describe*` (instances, images, spot prices, subnets).
+- `iam:CreateServiceLinkedRole` for `spot.amazonaws.com` and `ec2fleet.amazonaws.com` (the first spot launch of an
+  account needs it).
+
+## 3. The exit test (level C)
+
+`aws-e2e` (a devshell command) runs the exit test of 05 on the account of the operator:
+
+1. The coordinator starts with zero workers. During the development it runs on the host of the operator, with the
+   permission set `NixdaCoordinator` (questions 12, 13). The exit test runs one time with an EC2 coordinator from
+   the OpenTofu example. Budget: 10 USD for all level C tests of Phase 2 (question 15).
+2. A client builds a NixOS VM test of nixpkgs with two or more nodes (needs `kvm`) through nixda in the remote store
+   mode. A worker starts on demand; the build succeeds; the result is signed on the coordinator.
+3. A second build starts; during it, FIS interrupts the worker (S-5). The build moves to a new worker and succeeds.
+   The client sees a message about the move, not a failure.
+4. After the idle timeout, no worker runs.
+5. The end check: no instance, launch template version or volume with the tag of the test coordinator remains
+   (07 level C).
+
+## 4. Risks
+
+- Spot capacity for `m8i` (placement score 3 of 10 in S-1): the fallback types and the back-off. The exit test can
+  wait for capacity.
+- The boot data with the private host key in the user data (§2.1).
+- The first read of a new volume is slow (S-2 §3.2: about 10 s). It is a part of the 35 s and acceptable.

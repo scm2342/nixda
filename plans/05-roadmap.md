@@ -55,6 +55,9 @@ Status 2026-12-11: the steps a to f of 08 are done. The exit test passes (the VM
 
 ## Phase 2: AWS on demand (release 0.2, next)
 
+The detailed plan is 09. Questions 12 to 15 are decided (06).
+
+
 - The provider `aws` (03): launch, terminate, list, tags, spot, fallback types, the interruption notice.
 - The worker image and `nixda aws upload-image` (04).
 - Start on demand from zero, idle timeout, maximum lifetime, the dead-man check, the cost guards (02 §6).
