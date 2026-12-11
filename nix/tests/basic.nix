@@ -45,6 +45,29 @@ in
     with subtest("a feature of the pool (kvm)"):
         client.succeed(alice(f"nix build {STORE} --no-link -f /etc/test/drvs.nix kvm --argstr salt s1"))
 
+    with subtest("nixda mcp: the MCP server for agents"):
+        def mcp(flags, *reqs):
+            lines = "\n".join(json.dumps({"jsonrpc": "2.0", **r}) for r in reqs)
+            out = coordinator.succeed(f"printf '%s\\n' '{lines}' | nixda mcp {flags}")
+            return {str(m.get("id")): m for m in map(json.loads, out.strip().splitlines())}
+        r = mcp("",
+                {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                             "clientInfo": {"name": "vm-test", "version": "1"}}},
+                {"method": "notifications/initialized"},
+                {"id": 2, "method": "tools/list"},
+                {"id": 3, "method": "tools/call", "params": {"name": "workers", "arguments": {}}},
+                {"id": 4, "method": "tools/call", "params": {"name": "drain_worker", "arguments": {"workerId": "w-x"}}})
+        assert r["1"]["result"]["serverInfo"]["name"] == "nixda", r["1"]
+        names = [x["name"] for x in r["2"]["result"]["tools"]]
+        assert "why_waiting" in names and "drain_worker" not in names, names
+        ws = r["3"]["result"]["structuredContent"]["workers"]
+        assert len(ws) == 1 and ws[0]["state"] == "ready", ws
+        assert "--allow-changes" in r["4"]["error"]["message"], r["4"]
+        r = mcp("--allow-changes", {"id": 1, "method": "tools/list"},
+                {"id": 2, "method": "tools/call", "params": {"name": "drain_worker", "arguments": {"workerId": "w-unknown"}}})
+        assert "drain_worker" in [x["name"] for x in r["1"]["result"]["tools"]], r["1"]
+        assert r["2"]["result"]["isError"], r["2"]
+
     with subtest("the HTTP binary cache"):
         client.succeed(f"nix copy --from http://coordinator:5000 --option trusted-public-keys '${t.pub "signing.pub"}' {p}")
         assert client.succeed(f"cat {p}").strip() == "hello"

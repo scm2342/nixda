@@ -23,6 +23,7 @@ The MCP server comes early (step b), so that the agent can use it to examine the
 Status: step a done (2026-12-11): `internal/bootdata`, `internal/sshkey` (ed25519 keys in the OpenSSH format
 without a dependency), the provider interface (`LaunchSpec` with boot data, `ErrPermanent`, instance details), the
 heartbeat report with the spot events (02 §8), `nixda status` with the reason, the type and the error of a pool.
+Step b done (2026-12-11): `nixda mcp` (§2.5).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
@@ -88,8 +89,12 @@ heartbeat report with the spot events (02 §8), `nixda status` with the reason, 
 - `nixda mcp`: transport stdio, connects to the Unix socket (the same rights as the CLI). Read tools: status, pools,
   workers, queue, leases, the reason for a wait, the journal of a worker (through SSH), metrics. Change tools
   (drain, terminate) only with `--allow-changes`. Build logs and journals are marked as untrusted data.
-- The Go SDK for MCP (`github.com/modelcontextprotocol/go-sdk`), if its license and its size are acceptable;
-  otherwise a small own implementation of the stdio transport.
+- An own small implementation of the stdio transport (`internal/mcp`), not the Go SDK for MCP: JSON-RPC 2.0 with one
+  message on each line, and only `initialize`, `ping`, `tools/list` and `tools/call`. Thus nixda stays without a
+  dependency outside the standard library (ADR-0004), with less risk in the supply chain (ADR-0002).
+- The tools of step b: `status`, `pools`, `workers`, `queue`, `why_waiting`; with `--allow-changes` also
+  `drain_worker` and `terminate_worker`. The journal of a worker and the metrics come in step g (they need a new
+  endpoint of the daemon API).
 
 ### 2.6 IAM
 

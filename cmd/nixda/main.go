@@ -18,6 +18,7 @@ import (
 	"github.com/scm2342/nixda/internal/config"
 	"github.com/scm2342/nixda/internal/daemon"
 	"github.com/scm2342/nixda/internal/hook"
+	"github.com/scm2342/nixda/internal/mcp"
 	"github.com/scm2342/nixda/internal/provider"
 	"github.com/scm2342/nixda/internal/provider/static"
 	"github.com/scm2342/nixda/internal/worker"
@@ -33,6 +34,8 @@ Coordinator:
   nixda build-hook --config FILE V       the build hook of nix-daemon (nix.conf: build-hook)
   nixda status [--socket PATH] [--json]  pools, workers, waiting builds
   nixda workers list|drain|terminate [ID]
+  nixda mcp [--socket PATH] [--allow-changes]
+                                         an MCP server (stdio) for agents: debugging, development
 
 Worker:
   nixda worker run [--config FILE]       the dead-man check (a service)
@@ -60,6 +63,8 @@ func main() {
 		err = workers(ctx, args)
 	case "worker":
 		err = workerCmd(ctx, args)
+	case "mcp":
+		err = mcpCmd(ctx, args)
 	case "version", "--version":
 		fmt.Println(Version)
 	case "help", "-h", "--help":
@@ -163,6 +168,16 @@ func clientFlags(name string, args []string) (*flag.FlagSet, *api.Client, *bool)
 	asJSON := fs.Bool("json", false, "print JSON")
 	_ = fs.Parse(args)
 	return fs, api.NewClient(*socket), asJSON
+}
+
+// mcpCmd is the MCP server on stdin and stdout (IDEA-0007, plans/09 step b). The log goes to stderr.
+func mcpCmd(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
+	socket := fs.String("socket", "/run/nixda/nixda.sock", "the socket of the daemon")
+	allow := fs.Bool("allow-changes", false, "enable the tools that change something (drain, terminate)")
+	_ = fs.Parse(args)
+	s := &mcp.Server{Backend: api.NewClient(*socket), AllowChanges: *allow, Version: Version}
+	return s.Serve(ctx, os.Stdin, os.Stdout)
 }
 
 func status(ctx context.Context, args []string) error {
