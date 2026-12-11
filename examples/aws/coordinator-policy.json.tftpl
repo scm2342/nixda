@@ -84,7 +84,19 @@
       "Resource": "*",
       "Condition": {
         "StringEquals": {
-          "ec2:CreateAction": ["CreateFleet", "RunInstances", "CreateLaunchTemplate", "RegisterImage"],
+          "ec2:CreateAction": ["CreateFleet", "RunInstances", "CreateLaunchTemplate", "RegisterImage", "StartSnapshot"],
+          "aws:RequestTag/nixda:coordinator": "${coordinator}"
+        }
+      }
+    },
+    {
+      "Sid": "TagsOfANewSnapshotOfThisCoordinator",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": "arn:aws:ec2:${region}::snapshot/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/nixda:coordinator": "${coordinator}",
           "aws:RequestTag/nixda:coordinator": "${coordinator}"
         }
       }

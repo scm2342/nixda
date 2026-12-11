@@ -175,7 +175,12 @@ condition on a tag requires the value of this coordinator (not only the key, as 
 - `ec2:TerminateInstances` only with `aws:ResourceTag/nixda:coordinator`.
 - For `upload-image`: `ebs:StartSnapshot` with the tag, `ebs:PutSnapshotBlock` and `ebs:CompleteSnapshot` on tagged
   snapshots, `ec2:RegisterImage` on the image (tag) and on tagged snapshots (S-2 §3.4), `ec2:DeregisterImage` and
-  `ec2:DeleteSnapshot` on tagged resources, `ec2:DescribeSnapshots`.
+  `ec2:DeleteSnapshot` on tagged resources, `ec2:DescribeSnapshots`. `ebs:StartSnapshot` with tags also needs
+  `ec2:CreateTags` on `arn:aws:ec2:<region>::snapshot/*` (the first run of step i, 2026-12-11: AccessDenied). AWS does
+  not document the value of `ec2:CreateAction` for this call. Thus, the policy has two statements, and each one is
+  sufficient: `StartSnapshot` in the list of `ec2:CreateAction`, and `ec2:CreateTags` on snapshots with the tag of
+  this coordinator in the resource and in the request. S-2 had a similar statement on the resource tag. Both
+  statements do not let the coordinator tag the snapshots of others.
 - `ec2:Describe*` (instances, images, spot prices, subnets).
 - `iam:CreateServiceLinkedRole` for `spot.amazonaws.com` and `ec2fleet.amazonaws.com` (the first spot launch of an
   account needs it).
