@@ -205,7 +205,12 @@ condition on a tag requires the value of this coordinator (not only the key, as 
 0. `nixda aws upload-image` uploads `packages.worker-image-aws` (the level C test of step e); `nixda aws images
    list` shows the AMI.
 1. The coordinator starts with zero workers. During the development it runs on the host of the operator, with the
-   permission set `NixdaCoordinator` (questions 12, 13). The exit test runs one time with an EC2 coordinator from
+   permission set `NixdaCoordinator` (questions 12, 13): a local NixOS VM (QEMU) with the module `services.nixda`,
+   `connect = public`, and short-term credentials of the profile `nixda-coordinator` in an `environmentFile`
+   (`aws configure export-credentials`). The network: the default VPC and one security group for each run (SSH
+   only from the public address of the host), made and deleted by the test script with the profile `nixda`
+   (question 16). The OpenTofu example runs only for the exit test; the user applies and destroys it with an
+   administrator role (question 17). The exit test runs one time with an EC2 coordinator from
    the OpenTofu example. Budget: 10 USD for all level C tests of Phase 2 (question 15).
 2. A client builds a NixOS VM test of nixpkgs with two or more nodes (needs `kvm`) through nixda in the remote store
    mode. A worker starts on demand; the build succeeds; the result is signed on the coordinator.

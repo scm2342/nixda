@@ -84,14 +84,18 @@ the decision. Do not renumber the questions.
     agent asks before each run (as in Phase 0).~~
     Decided 2026-12-11: 10 USD in total for the level C tests of Phase 2; each run reports its cost; the agent asks
     before a run that costs more than 1 USD (09 §3).
-16. **Which network do the level C tests of the development use?** (09 §3, §2.7; 03 §5) Recommendation: the
+16. ~~**Which network do the level C tests of the development use?** (09 §3, §2.7; 03 §5) Recommendation: the
     default VPC of the account (a public subnet in each zone, as in the spikes S-1 to S-5) and one security group
     for each test run (SSH only from the public address of the host of the operator); the test script makes it with
     the profile `nixda` and deletes it at the end. Thus, no new permissions for VPCs. The OpenTofu example then runs
     only for the exit test. Alternative: the network of the OpenTofu example from the start (closer to production,
-    but someone must apply it first, with permissions for VPCs and IAM).
-17. **Who applies the OpenTofu example for the exit test with an EC2 coordinator?** (09 §3, §2.7; question 12) It
+    but someone must apply it first, with permissions for VPCs and IAM).~~
+    Decided 2026-12-11: the default VPC and one security group for each run (made and deleted by the test script
+    with the profile `nixda`); the OpenTofu example only for the exit test (09 §3).
+17. ~~**Who applies the OpenTofu example for the exit test with an EC2 coordinator?** (09 §3, §2.7; question 12) It
     makes a VPC, security groups, an IAM role and an instance profile. Recommendation: the user, with an
     administrator role of the account `nixda` (`tofu apply`; the agent prepares the variables and the command, and
     `tofu destroy` after the test). An IAM role for the agent that can make IAM roles is a path to more permissions
-    (ADR-0002). Alternative: extend the permission set of the agent with VPC and IAM permissions.
+    (ADR-0002). Alternative: extend the permission set of the agent with VPC and IAM permissions.~~
+    Decided 2026-12-11: the user applies and destroys it with an administrator role; the agent prepares the
+    variables and the commands (09 §3).
