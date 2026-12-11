@@ -12,7 +12,7 @@ provider `aws`, the worker image, the cost guards, the metrics and the MCP serve
 | b | `nixda mcp` (IDEA-0007): an MCP server (stdio) on the Unix socket; read tools first | unit tests; VM test `basic` (subtest) |
 | c | `internal/provider/aws`: launch templates, `CreateFleet`, `TerminateInstances`, `DescribeInstances` by tag, the error mapping | unit tests with a fake EC2 API |
 | d | The worker on AWS: boot data from the metadata service, the spot watcher, `nixosConfigurations.worker-aws`, `packages.worker-image-aws` | VM test `aws-worker` with a fake metadata service; evaluation check `worker-aws` |
-| e | `nixda aws upload-image`, `nixda aws images list|prune`; the image of a pool by ID or by tag | unit tests against fake EBS and EC2 endpoints; one upload on AWS (level C) |
+| e | `nixda aws upload-image`, `nixda aws images list|prune`; the image of a pool by ID or by tag | unit tests with fake EBS and EC2 APIs; one upload on AWS (level C, together with step i) |
 | f | The daemon on AWS: spot notice and rebalance → `draining`; launch errors → back-off and fallback; the comparison with the cloud; the cost guards | unit tests with a fake clock |
 | g | Metrics (Prometheus), `nixda status` with instance hours and a cost estimate; the MCP tools for these | unit tests; VM test |
 | h | The NixOS module options for AWS, the IAM policy of the coordinator as a file, the OpenTofu example (`examples/aws/`) | `check` (module evaluation, `tofu validate`) |
@@ -28,6 +28,8 @@ Step c done (2026-12-11): `internal/provider/aws`, the configuration of the prov
 AWS SDK as the first dependency.
 Step d done (2026-12-11): `nixda worker boot` and `nixda worker spot-watch`, `services.nixda-worker.cloud`, the
 system `worker-aws` and the package `worker-image-aws`, the VM test `aws-worker` (§2.2).
+Step e done (2026-12-11) without the upload on AWS: the first upload is the first step of the level C tests (§3),
+because an upload alone repeats S-2.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
@@ -92,14 +94,20 @@ system `worker-aws` and the package `worker-image-aws`, the VM test `aws-worker`
 
 ### 2.3 The images
 
-- `nixda aws upload-image <image>`: the code of S-2 (EBS direct API, blocks of zeros are not sent), then
-  `RegisterImage` (UEFI, ENA, IMDSv2 only) with the tags `nixda:coordinator`, `nixda:image` (the label) and
-  `nixda:system` (the store path of the worker system). It prints the AMI ID.
+- `nixda aws upload-image [--label L] <image>`: the code of S-2 (EBS direct API, 32 parallel blocks, blocks of zeros
+  are not sent), the wait until the snapshot is `completed`, then `RegisterImage` (boot mode and architecture from
+  `image-info.json`, ENA, IMDSv2 only) with the tags `nixda:coordinator`, `nixda:image` (the label, default
+  `worker`) and `nixda:source` (the store path of the image; `image-info.json` has no path of the system). It prints
+  the AMI ID. When an AMI with the same `nixda:source` exists, the command prints its ID and uploads nothing. When a
+  step after `StartSnapshot` fails, the command deletes the snapshot (a snapshot without an AMI costs money).
+- The command reads the region and the coordinator ID from the configuration (`--config`), and the credentials from
+  the environment (`AWS_PROFILE`).
 - Phase 2 does not upload images automatically. The operator runs the command once for each new worker system (from
   a host in AWS it is fast; from a home network it took 10 minutes for 2.5 GB in S-2).
 - A pool names its image by `imageId`, or by `imageTag` (the newest AMI with this `nixda:image` tag).
-- `nixda aws images prune` deletes the AMIs and snapshots of the coordinator that no pool uses and that are older
-  than 7 days.
+- `nixda aws images list` shows the AMIs of the coordinator and the pools that use them (by `imageId`, or the newest
+  AMI of an `imageTag`). `nixda aws images prune [--min-age 168h] [--dry-run]` deletes the AMIs and snapshots of the
+  coordinator that no pool uses and that are older than `--min-age` (default 7 days).
 
 ### 2.4 Cost guards and state
 
@@ -137,7 +145,7 @@ and the findings of the spikes:
 - `ec2:TerminateInstances` only with `aws:ResourceTag/nixda:coordinator`.
 - For `upload-image`: `ebs:StartSnapshot` with the tag, `ebs:PutSnapshotBlock` and `ebs:CompleteSnapshot` on tagged
   snapshots, `ec2:RegisterImage` on the image (tag) and on tagged snapshots (S-2 §3.4), `ec2:DeregisterImage` and
-  `ec2:DeleteSnapshot` on tagged resources.
+  `ec2:DeleteSnapshot` on tagged resources, `ec2:DescribeSnapshots`.
 - `ec2:Describe*` (instances, images, spot prices, subnets).
 - `iam:CreateServiceLinkedRole` for `spot.amazonaws.com` and `ec2fleet.amazonaws.com` (the first spot launch of an
   account needs it).
@@ -146,6 +154,8 @@ and the findings of the spikes:
 
 `aws-e2e` (a devshell command) runs the exit test of 05 on the account of the operator:
 
+0. `nixda aws upload-image` uploads `packages.worker-image-aws` (the level C test of step e); `nixda aws images
+   list` shows the AMI.
 1. The coordinator starts with zero workers. During the development it runs on the host of the operator, with the
    permission set `NixdaCoordinator` (questions 12, 13). The exit test runs one time with an EC2 coordinator from
    the OpenTofu example. Budget: 10 USD for all level C tests of Phase 2 (question 15).

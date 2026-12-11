@@ -4,17 +4,20 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
 
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/ebs"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 
 	"github.com/scm2342/nixda/internal/api"
@@ -38,6 +41,10 @@ Coordinator:
   nixda build-hook --config FILE V       the build hook of nix-daemon (nix.conf: build-hook)
   nixda status [--socket PATH] [--json]  pools, workers, waiting builds
   nixda workers list|drain|terminate [ID]
+  nixda aws upload-image [--config FILE] [--label L] IMAGE
+                                         upload a worker image (packages.worker-image-aws), print the AMI ID
+  nixda aws images list|prune [--config FILE] [--json] [--min-age D] [--dry-run]
+                                         the AMIs of the coordinator; prune deletes the unused ones
   nixda mcp [--socket PATH] [--allow-changes]
                                          an MCP server (stdio) for agents: debugging, development
 
@@ -72,6 +79,8 @@ func main() {
 		err = workerCmd(ctx, args)
 	case "mcp":
 		err = mcpCmd(ctx, args)
+	case "aws":
+		err = awsCmd(ctx, args)
 	case "version", "--version":
 		fmt.Println(Version)
 	case "help", "-h", "--help":
@@ -183,6 +192,82 @@ func clientFlags(name string, args []string) (*flag.FlagSet, *api.Client, *bool)
 	asJSON := fs.Bool("json", false, "print JSON")
 	_ = fs.Parse(args)
 	return fs, api.NewClient(*socket), asJSON
+}
+
+// awsCmd is the image management of the provider aws (plans/09 §2.3). It uses the credentials of the environment
+// (AWS_PROFILE and so on) and the region of the configuration.
+func awsCmd(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: nixda aws upload-image|images (see nixda help)")
+	}
+	sub := args[0]
+	if sub == "images" {
+		if len(args) < 2 {
+			return errors.New("usage: nixda aws images list|prune")
+		}
+		sub, args = "images "+args[1], args[1:]
+	}
+	fs := flag.NewFlagSet("aws", flag.ExitOnError)
+	path := fs.String("config", "/etc/nixda/config.json", "the configuration file")
+	label := fs.String("label", "worker", "the label of the image (tag nixda:image; imageTag of a pool)")
+	asJSON := fs.Bool("json", false, "print JSON")
+	minAge := fs.Duration("min-age", 7*24*time.Hour, "prune: only images older than this")
+	dryRun := fs.Bool("dry-run", false, "prune: only print the images")
+	_ = fs.Parse(args[1:])
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return err
+	}
+	if cfg.Providers.AWS == nil {
+		return fmt.Errorf("%s has no providers.aws", *path)
+	}
+	ac, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(cfg.Providers.AWS.Region))
+	if err != nil {
+		return err
+	}
+	im := &awsprovider.Images{EBS: ebs.NewFromConfig(ac), EC2: ec2.NewFromConfig(ac), Coordinator: cfg.CoordinatorID,
+		Log: logger()}
+	switch sub {
+	case "upload-image":
+		if fs.NArg() != 1 {
+			return errors.New("usage: nixda aws upload-image [--label L] IMAGE")
+		}
+		ami, err := im.Upload(ctx, fs.Arg(0), *label)
+		if err != nil {
+			return err
+		}
+		fmt.Println(ami)
+		return nil
+	case "images list", "images prune":
+		var l []awsprovider.Image
+		if sub == "images list" {
+			l, err = im.List(ctx, cfg.Pools)
+		} else {
+			l, err = im.Prune(ctx, cfg.Pools, *minAge, *dryRun)
+		}
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return json.NewEncoder(os.Stdout).Encode(l)
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "AMI\tLABEL\tAGE\tUSED BY\tSOURCE")
+		for _, x := range l {
+			used := strings.Join(x.UsedBy, ",")
+			if used == "" {
+				used = "-"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", x.ID, x.Label, awsprovider.FormatAge(time.Since(x.Created)), used,
+				x.Source)
+		}
+		if sub == "images prune" && *dryRun {
+			fmt.Fprintln(tw, "(dry run: nothing deleted)")
+		}
+		return tw.Flush()
+	default:
+		return fmt.Errorf("unknown command nixda aws %s", sub)
+	}
 }
 
 // mcpCmd is the MCP server on stdin and stdout (IDEA-0007, plans/09 step b). The log goes to stderr.

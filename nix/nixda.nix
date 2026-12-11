@@ -16,7 +16,7 @@ buildGoModule {
       ../internal
     ];
   };
-  vendorHash = "sha256-NAG87h6CIYwyiXqfMYeuKV/+e0OjvZmOn45IcJU9a1s=";
+  vendorHash = "sha256-1gxzs94ZFURE7XTZmbykXdp+kPBzx3FPib3Dyul28TY=";
   subPackages = [ "cmd/nixda" ];
   env.CGO_ENABLED = 0;
   ldflags = [
