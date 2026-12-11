@@ -101,11 +101,7 @@ func (d *Daemon) account(now time.Time) {
 			from = w.created
 		}
 		if now.After(from) {
-			t := w.inst.Type
-			if t == "" {
-				t = "-"
-			}
-			d.usage.Hours[t] += now.Sub(from).Hours()
+			d.usage.Hours[usageKey(w.inst)] += now.Sub(from).Hours()
 		}
 	}
 	d.usageAt = now
@@ -140,6 +136,7 @@ type poolLimit struct {
 // Reconcile compares the workers with the VMs of the providers (plans/02 §2.2): a VM that the daemon does not know
 // (older than OrphanAge) is terminated; a worker without its VM is lost.
 func (d *Daemon) Reconcile(ctx context.Context) {
+	d.refreshPrices(ctx)
 	for name, p := range d.providers {
 		insts, err := p.List(ctx)
 		if err != nil {

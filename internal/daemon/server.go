@@ -9,11 +9,22 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/scm2342/nixda/internal/api"
 )
+
+// MetricsHandler is the HTTP handler of the Prometheus endpoint (09 §2.5; a TCP listener, not the Unix socket).
+func (d *Daemon) MetricsHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		_, _ = w.Write(d.Metrics())
+	})
+	return mux
+}
 
 // Handler returns the HTTP handler of the API (plans/08 §3).
 func (d *Daemon) Handler() http.Handler {
@@ -53,6 +64,18 @@ func (d *Daemon) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, d.Status())
+	})
+	mux.HandleFunc("GET /v1/metrics", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, api.Text{Text: string(d.Metrics())})
+	})
+	mux.HandleFunc("GET /v1/workers/{id}/journal", func(w http.ResponseWriter, r *http.Request) {
+		lines, _ := strconv.Atoi(r.URL.Query().Get("lines"))
+		j, err := d.WorkerJournal(r.Context(), r.PathValue("id"), lines)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		reply(w, api.Text{Text: j})
 	})
 	mux.HandleFunc("POST /v1/workers/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req api.WorkerAction

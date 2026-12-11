@@ -44,6 +44,12 @@ type LaunchSpec struct {
 	HostKey string
 }
 
+// Pricer is an optional interface of a provider: the spot price of one instance hour (USD) for each instance type
+// (for the cost estimate, 09 §2.4).
+type Pricer interface {
+	SpotPrices(ctx context.Context, types []string) (map[string]float64, error)
+}
+
 // Provider starts and stops VMs.
 type Provider interface {
 	Launch(ctx context.Context, spec LaunchSpec) (Instance, error)

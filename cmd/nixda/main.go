@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -54,6 +55,7 @@ Worker:
   nixda worker run [--config FILE]       the dead-man check (a service)
   nixda worker heartbeat [--config FILE] the heartbeat (the coordinator calls it through SSH)
   nixda worker boot [--config FILE]      a cloud worker: the boot data from the metadata service
+  nixda worker journal [--lines N]       the journal of the worker (the coordinator calls it through SSH)
   nixda worker spot-watch [--config FILE]
                                          a cloud worker: the spot events for the heartbeat
 
@@ -139,6 +141,15 @@ func serve(ctx context.Context, args []string) error {
 	}
 	log.Info("nixda serve", "version", Version, "coordinator", cfg.CoordinatorID, "pools", len(cfg.Pools))
 	d := daemon.New(cfg, providers, prober, time.Now, log)
+	if cfg.Metrics != "none" {
+		srv := &http.Server{Addr: cfg.Metrics, Handler: d.MetricsHandler(), ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Error("metrics endpoint", "addr", cfg.Metrics, "err", err)
+			}
+		}()
+		go func() { <-ctx.Done(); _ = srv.Close() }()
+	}
 	go d.Run(ctx)
 	return d.Serve(ctx)
 }
@@ -316,7 +327,11 @@ func status(ctx context.Context, args []string) error {
 			parts = append(parts, fmt.Sprintf("%s %.2f", t, s.InstanceHours[t]))
 			total += s.InstanceHours[t]
 		}
-		fmt.Fprintf(tw, "\ninstance hours today (UTC): %.2f (%s)\n", total, strings.Join(parts, ", "))
+		cost := ""
+		if s.CostEstimate != nil {
+			cost = fmt.Sprintf("; cost estimate %.2f USD (spot prices)", *s.CostEstimate)
+		}
+		fmt.Fprintf(tw, "\ninstance hours today (UTC): %.2f (%s)%s\n", total, strings.Join(parts, ", "), cost)
 	}
 	fmt.Fprintln(tw)
 	printWorkers(tw, s.Workers)
@@ -385,10 +400,11 @@ func workers(ctx context.Context, args []string) error {
 
 func workerCmd(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: nixda worker run|heartbeat|boot|spot-watch [--config FILE]")
+		return fmt.Errorf("usage: nixda worker run|heartbeat|boot|spot-watch|journal [--config FILE]")
 	}
 	fs := flag.NewFlagSet("worker", flag.ExitOnError)
 	path := fs.String("config", "/etc/nixda/worker.json", "the configuration file")
+	lines := fs.Int("lines", 200, "journal: the number of lines")
 	_ = fs.Parse(args[1:])
 	c, err := worker.Load(*path)
 	if err != nil {
@@ -399,6 +415,8 @@ func workerCmd(ctx context.Context, args []string) error {
 		return worker.Run(ctx, c, logger())
 	case "heartbeat":
 		return worker.Heartbeat(c, os.Stdout)
+	case "journal":
+		return worker.Journal(ctx, *lines, os.Stdout)
 	case "boot", "spot-watch":
 		if c.Cloud == nil {
 			return fmt.Errorf("nixda worker %s: the configuration has no cloud part", args[0])

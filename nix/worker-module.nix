@@ -112,6 +112,8 @@ in
           group = "nixda";
           useDefaultShell = true;
           home = "/var/lib/nixda-worker";
+      # nixda worker journal (the MCP server of the coordinator reads the journal through SSH; IDEA-0007).
+      extraGroups = [ "systemd-journal" ];
           openssh.authorizedKeys.keys = cfg.coordinatorKeys;
         };
         systemd.tmpfiles.rules = [ "d /var/lib/nixda-worker 0755 nixda nixda -" ];

@@ -54,6 +54,8 @@ type EC2 interface {
 		...func(*ec2.Options)) (*ec2.DescribeInstancesOutput, error)
 	TerminateInstances(context.Context, *ec2.TerminateInstancesInput,
 		...func(*ec2.Options)) (*ec2.TerminateInstancesOutput, error)
+	DescribeSpotPriceHistory(context.Context, *ec2.DescribeSpotPriceHistoryInput,
+		...func(*ec2.Options)) (*ec2.DescribeSpotPriceHistoryOutput, error)
 }
 
 // Provider is the provider aws.
@@ -488,6 +490,34 @@ func (p *Provider) Terminate(ctx context.Context, id string) error {
 		return classify("terminate "+id, err)
 	}
 	return nil
+}
+
+// SpotPrices implements provider.Pricer: the current spot price of each type (Linux), the highest of the zones of
+// the region (an estimate on the safe side).
+func (p *Provider) SpotPrices(ctx context.Context, its []string) (map[string]float64, error) {
+	in := &ec2.DescribeSpotPriceHistoryInput{StartTime: aws.Time(p.now()), ProductDescriptions: []string{"Linux/UNIX"}}
+	for _, t := range its {
+		in.InstanceTypes = append(in.InstanceTypes, types.InstanceType(t))
+	}
+	prices := map[string]float64{}
+	for {
+		out, err := p.API.DescribeSpotPriceHistory(ctx, in)
+		if err != nil {
+			return nil, classify("describe spot prices", err)
+		}
+		for _, sp := range out.SpotPriceHistory {
+			v, err := strconv.ParseFloat(aws.ToString(sp.SpotPrice), 64)
+			if err != nil {
+				continue
+			}
+			t := string(sp.InstanceType)
+			prices[t] = max(prices[t], v)
+		}
+		if aws.ToString(out.NextToken) == "" {
+			return prices, nil
+		}
+		in.NextToken = out.NextToken
+	}
 }
 
 // List implements provider.Provider: the instances with the tag of the coordinator that are not terminated.

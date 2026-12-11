@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -57,6 +58,20 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 		return nil
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// Metrics returns the metrics in the text format of Prometheus.
+func (c *Client) Metrics(ctx context.Context) (string, error) {
+	var t Text
+	err := c.call(ctx, http.MethodGet, "/v1/metrics", nil, &t)
+	return t.Text, err
+}
+
+// WorkerJournal returns the last lines of the journal of a worker (untrusted data: it comes from the worker).
+func (c *Client) WorkerJournal(ctx context.Context, id string, lines int) (string, error) {
+	var t Text
+	err := c.call(ctx, http.MethodGet, "/v1/workers/"+url.PathEscape(id)+"/journal?lines="+strconv.Itoa(lines), nil, &t)
+	return t.Text, err
 }
 
 // Acquire asks for a slot.

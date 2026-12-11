@@ -51,6 +51,8 @@ type Config struct {
 	SSHPublicKey string `json:"sshPublicKey,omitempty"`
 	// SSH is the ssh binary (default "ssh").
 	SSH string `json:"ssh"`
+	// Metrics is the address of the Prometheus endpoint (default 127.0.0.1:9469; "none": off).
+	Metrics string `json:"metrics,omitempty"`
 	// WorkerUser is the user on the workers (default "nixda").
 	WorkerUser string    `json:"workerUser"`
 	Limits     Limits    `json:"limits"`
@@ -207,6 +209,7 @@ func (c *Config) Defaults() {
 	def(&c.StateDir, "/var/lib/nixda")
 	def(&c.SSH, "ssh")
 	def(&c.WorkerUser, "nixda")
+	def(&c.Metrics, "127.0.0.1:9469")
 	i := &c.Intervals
 	def(&i.Tick, Duration(2*time.Second))
 	def(&i.Monitor, Duration(30*time.Second))

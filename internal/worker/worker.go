@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/scm2342/nixda/internal/config"
@@ -104,6 +105,21 @@ func Heartbeat(c *Config, out io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// JournalUnits are the units of `nixda worker journal`.
+var JournalUnits = []string{"nixda-worker", "nixda-worker-boot", "nixda-worker-spot", "nix-daemon", "sshd"}
+
+// Journal writes the last lines of the journal of JournalUnits to out (the coordinator calls it through SSH; the
+// user nixda is in the group systemd-journal).
+func Journal(ctx context.Context, lines int, out io.Writer) error {
+	args := []string{"--no-pager", "--output", "short-iso", "--lines", strconv.Itoa(min(max(lines, 1), 2000))}
+	for _, u := range JournalUnits {
+		args = append(args, "--unit", u)
+	}
+	cmd := exec.CommandContext(ctx, "journalctl", args...)
+	cmd.Stdout, cmd.Stderr = out, os.Stderr
+	return cmd.Run()
 }
 
 // Decide returns a reason for a shutdown, or "". start is the start of the service (the first heartbeat before a

@@ -98,6 +98,18 @@ func (p *fakeProber) Heartbeat(_ context.Context, inst provider.Instance) (api.H
 	return p.reports[inst.ID], nil
 }
 
+func (p *fakeProber) Journal(_ context.Context, inst provider.Instance, lines int) ([]byte, error) {
+	return fmt.Appendf(nil, "journal of %s, %d lines", inst.ID, lines), nil
+}
+
+func (p *fakeProvider) SpotPrices(_ context.Context, types []string) (map[string]float64, error) {
+	m := map[string]float64{}
+	for _, t := range types {
+		m[t] = 0.5
+	}
+	return m, nil
+}
+
 func (p *fakeProber) setReport(id string, r api.HeartbeatReport) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

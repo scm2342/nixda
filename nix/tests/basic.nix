@@ -68,6 +68,11 @@ in
         assert "drain_worker" in [x["name"] for x in r["1"]["result"]["tools"]], r["1"]
         assert r["2"]["result"]["isError"], r["2"]
 
+    with subtest("the metrics (Prometheus)"):
+        m = coordinator.succeed("curl -sf http://127.0.0.1:9469/metrics")
+        assert 'nixda_launches_total{pool="test",result="ok"}' in m, m
+        assert 'nixda_builds_total{pool="test",outcome="success"}' in m, m
+
     with subtest("the HTTP binary cache"):
         client.succeed(f"nix copy --from http://coordinator:5000 --option trusted-public-keys '${t.pub "signing.pub"}' {p}")
         assert client.succeed(f"cat {p}").strip() == "hello"

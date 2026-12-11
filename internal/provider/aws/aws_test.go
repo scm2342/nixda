@@ -176,6 +176,26 @@ func (f *fakeEC2) TerminateInstances(_ context.Context, in *ec2.TerminateInstanc
 	return &ec2.TerminateInstancesOutput{}, nil
 }
 
+func (f *fakeEC2) DescribeSpotPriceHistory(_ context.Context, in *ec2.DescribeSpotPriceHistoryInput,
+	_ ...func(*ec2.Options)) (*ec2.DescribeSpotPriceHistoryOutput, error) {
+	var h []types.SpotPrice
+	for _, t := range in.InstanceTypes {
+		for i, z := range []string{"a", "b"} {
+			h = append(h, types.SpotPrice{InstanceType: t, AvailabilityZone: aws.String("eu-central-1" + z),
+				SpotPrice: aws.String(fmt.Sprintf("0.%d00000", i+1))})
+		}
+	}
+	return &ec2.DescribeSpotPriceHistoryOutput{SpotPriceHistory: h}, nil
+}
+
+func TestSpotPrices(t *testing.T) {
+	p, _ := setup(newFake())
+	prices, err := p.SpotPrices(context.Background(), []string{"m8i.2xlarge"})
+	if err != nil || prices["m8i.2xlarge"] != 0.2 {
+		t.Fatalf("%v %v: the highest price of the zones", prices, err)
+	}
+}
+
 type clock struct{ t time.Time }
 
 func setup(f *fakeEC2) (*Provider, *clock) {

@@ -32,6 +32,7 @@ Step e done (2026-12-11) without the upload on AWS: the first upload is the firs
 because an upload alone repeats S-2.
 Step f done (2026-12-11): the comparison with the cloud, the cost guards, the heartbeat of spot workers every 10 s,
 the reason of a postpone for the client (§2.4).
+Step g done (2026-12-11): the metrics, the cost estimate, the MCP tools `metrics` and `worker_journal` (§2.5).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
@@ -131,12 +132,20 @@ the reason of a postpone for the client (§2.4).
   daemon does not know is terminated; a worker whose VM is not in the list is `lost` (its builds move). Both only
   for VMs older than 3 minutes (a launch takes up to a minute; the lists of EC2 are eventually consistent).
 - The heartbeat of spot workers comes every 10 s (`intervals.monitorSpot`), of the other workers every 30 s.
-- The cost estimate of `nixda status`: the instance hours of each type × the spot price (`DescribeSpotPriceHistory`,
-  cached for one hour).
+- The cost estimate of `nixda status` and of the metrics: the instance hours of each type × the spot price
+  (`DescribeSpotPriceHistory`, Linux, the highest price of the zones; read again after one hour). The hours of
+  on-demand instances have their own key (`<type> on-demand`) and no estimate: EC2 has no API for the on-demand
+  prices (only the Pricing API, which needs other permissions).
 
 ### 2.5 Metrics and MCP
 
-- Metrics: a Prometheus endpoint on `127.0.0.1:9469` (configurable), metrics of 02 §2.
+- Metrics: a Prometheus endpoint on `127.0.0.1:9469` (`metrics` in the configuration, `none`: off; the module
+  passes it through `services.nixda.settings`). Own code for the text format (no dependency). The metrics:
+  `nixda_launches_total{pool,result}` (ok, no_capacity, permanent, error), `nixda_workers_lost_total`,
+  `nixda_spot_events_total{pool,event}`, `nixda_builds_total{pool,outcome}`, `nixda_build_retries_total`,
+  `nixda_workers{pool,state}`, `nixda_pool_slots`, `nixda_pool_free_slots`, `nixda_pool_waiting`,
+  `nixda_pool_oldest_wait_seconds`, `nixda_pool_error`, `nixda_pool_limited`, `nixda_instance_hours_today{type}`,
+  `nixda_cost_estimate_today_dollars`.
 - `nixda mcp`: transport stdio, connects to the Unix socket (the same rights as the CLI). Read tools: status, pools,
   workers, queue, leases, the reason for a wait, the journal of a worker (through SSH), metrics. Change tools
   (drain, terminate) only with `--allow-changes`. Build logs and journals are marked as untrusted data.
@@ -144,8 +153,10 @@ the reason of a postpone for the client (§2.4).
   message on each line, and only `initialize`, `ping`, `tools/list` and `tools/call`. Thus nixda stays without a
   dependency for the MCP server (ADR-0004), with less risk in the supply chain (ADR-0002).
 - The tools of step b: `status`, `pools`, `workers`, `queue`, `why_waiting`; with `--allow-changes` also
-  `drain_worker` and `terminate_worker`. The journal of a worker and the metrics come in step g (they need a new
-  endpoint of the daemon API).
+  `drain_worker` and `terminate_worker`. Step g adds `metrics` and `worker_journal`: the daemon API has
+  `GET /v1/metrics` and `GET /v1/workers/{id}/journal?lines=N`. The daemon runs `nixda worker journal` through the
+  SSH connection of the heartbeat; the worker reads a fixed list of units (the nixda units, `nix-daemon`, `sshd`;
+  the user `nixda` is in the group `systemd-journal`). The tool marks the journal as untrusted.
 
 ### 2.6 IAM
 

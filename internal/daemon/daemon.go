@@ -97,6 +97,10 @@ type Daemon struct {
 	pools   map[string]*poolState
 	usage   usage
 	usageAt time.Time
+	// The metrics (counters) and the spot prices (USD per hour, by instance type).
+	counters map[metricKey]float64
+	prices   map[string]float64
+	pricesAt time.Time
 }
 
 // New returns a daemon. now is the clock (time.Now in production).
@@ -271,6 +275,25 @@ func (d *Daemon) Renew(id string) error {
 // Release ends a lease. For a failure, it checks the worker and tells the hook whether to build again elsewhere.
 func (d *Daemon) Release(ctx context.Context, id string, outcome api.Outcome) api.ReleaseResponse {
 	d.mu.Lock()
+	pool := "-"
+	if l := d.leases[id]; l != nil {
+		if w := d.workers[l.worker]; w != nil {
+			pool = w.pool.Name
+		}
+	}
+	d.inc("nixda_builds_total", "pool", pool, "outcome", string(outcome))
+	d.mu.Unlock()
+	r := d.release(ctx, id, outcome)
+	if r.Verdict == api.Retry {
+		d.mu.Lock()
+		d.inc("nixda_build_retries_total", "pool", pool)
+		d.mu.Unlock()
+	}
+	return r
+}
+
+func (d *Daemon) release(ctx context.Context, id string, outcome api.Outcome) api.ReleaseResponse {
+	d.mu.Lock()
 	l := d.leases[id]
 	if l == nil {
 		d.mu.Unlock()
@@ -339,6 +362,9 @@ func (d *Daemon) setState(w *worker, s State, reason string) {
 		return
 	}
 	d.log.Info("worker state", "worker", w.id, "from", string(w.state), "to", string(s), "reason", reason)
+	if s == Lost {
+		d.inc("nixda_workers_lost_total", "pool", w.pool.Name)
+	}
 	w.state, w.reason = s, reason
 	if s == Lost {
 		for id := range w.leases {
@@ -537,6 +563,16 @@ func (d *Daemon) launch(ctx context.Context, p *config.Pool) {
 	defer d.mu.Unlock()
 	ps := d.pools[p.Name]
 	ps.launching--
+	result := "ok"
+	switch {
+	case errors.Is(err, provider.ErrPermanent):
+		result = "permanent"
+	case errors.Is(err, provider.ErrNoCapacity):
+		result = "no_capacity"
+	case err != nil:
+		result = "error"
+	}
+	d.inc("nixda_launches_total", "pool", p.Name, "result", result)
 	if err != nil && errors.Is(err, provider.ErrPermanent) {
 		ps.permanent, ps.lastFailure = err.Error(), err.Error()
 		ps.nextLaunch = d.now().Add(PermanentPause)
@@ -658,9 +694,11 @@ func (d *Daemon) spotEvents(w *worker, rep api.HeartbeatReport) {
 	}
 	switch {
 	case rep.InstanceAction != nil:
+		d.inc("nixda_spot_events_total", "pool", w.pool.Name, "event", "instance-action")
 		d.setState(w, Draining, fmt.Sprintf("spot interruption notice (%s at %s)", rep.InstanceAction.Action,
 			rep.InstanceAction.Time.UTC().Format(time.TimeOnly)))
 	case rep.Rebalance != nil:
+		d.inc("nixda_spot_events_total", "pool", w.pool.Name, "event", "rebalance")
 		d.setState(w, Draining, "spot rebalance recommendation")
 	default:
 		return
@@ -699,6 +737,7 @@ func (d *Daemon) Status() api.Status {
 	s := api.Status{CoordinatorID: d.cfg.CoordinatorID, Workers: []api.WorkerState{}, Queue: []api.QueueEntry{}}
 	if len(d.usage.Hours) > 0 {
 		s.InstanceHours = maps.Clone(d.usage.Hours)
+		d.statusCost(&s)
 	}
 	for _, p := range d.cfg.Pools {
 		ps := api.PoolStatus{Name: p.Name, Provider: p.Provider, System: p.System, MaxWorkers: p.MaxWorkers,

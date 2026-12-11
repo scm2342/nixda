@@ -78,9 +78,16 @@ type Status struct {
 	CoordinatorID string `json:"coordinatorId"`
 	// InstanceHours are the instance hours of the cloud workers today (UTC), by instance type.
 	InstanceHours map[string]float64 `json:"instanceHours,omitempty"`
-	Pools         []PoolStatus       `json:"pools"`
-	Workers       []WorkerState      `json:"workers"`
-	Queue         []QueueEntry       `json:"queue"`
+	// CostEstimate is InstanceHours × the spot prices (USD; only spot instances with a known price).
+	CostEstimate *float64      `json:"costEstimate,omitempty"`
+	Pools        []PoolStatus  `json:"pools"`
+	Workers      []WorkerState `json:"workers"`
+	Queue        []QueueEntry  `json:"queue"`
+}
+
+// Text is an answer with a text: the metrics, the journal of a worker.
+type Text struct {
+	Text string `json:"text"`
 }
 
 // PoolStatus is the state of one pool.

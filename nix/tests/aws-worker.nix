@@ -98,6 +98,14 @@ in
         out = client.succeed(alice(f"nix build {STORE} --no-link --print-out-paths -f /etc/test/drvs.nix a --argstr salt aws 2>&1"))
         assert coordinator.succeed(f"cat {out.strip().splitlines()[-1]}").strip() == "hello"
 
+    with subtest("nixda mcp: the journal of the worker through SSH"):
+        wid = json.loads(coordinator.succeed("nixda status --json"))["workers"][0]["id"]
+        req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                          "params": {"name": "worker_journal", "arguments": {"workerId": wid, "lines": 50}}})
+        out = json.loads(coordinator.succeed(f"echo '{req}' | nixda mcp"))
+        j = out["result"]["structuredContent"]["journal"]
+        assert "boot data written" in j, j
+
     with subtest("a spot notice drains the worker"):
         imds.succeed("mkdir -p /srv/imds/latest/meta-data/spot && echo '{\"action\": \"terminate\", \"time\": \"2099-01-01T00:02:00Z\"}' > /srv/imds/latest/meta-data/spot/instance-action")
         worker1.wait_until_succeeds("grep -q terminate /run/nixda-worker/spot.json", timeout=30)
