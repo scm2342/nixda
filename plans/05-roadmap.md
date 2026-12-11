@@ -1,6 +1,6 @@
 # 05 – Roadmap
 
-## Phase 0: concept and spikes (current)
+## Phase 0: concept and spikes
 
 Step a (done 2026-12-10): the repository, the devshell, the concept (plans 01 to 07), the first ADRs.
 
@@ -24,12 +24,15 @@ budget (an action of the user).
 
 S-4 runs first: it needs no AWS account. S-1 decides if the concept works on AWS.
 
-## Phase 1: the core without a cloud (release 0.1)
+## Phase 1: the core without a cloud (release 0.1, current)
 
-- The `nixda` binary: `serve`, `build-hook`, `worker`, `status`, `worker list|drain|terminate`.
+Status 2026-12-11: the steps a to f of 08 are done. The exit test passes (the VM test `worker-lost`). The release
+0.1 waits for the user (tag and push).
+
+- The `nixda` binary: `serve`, `build-hook`, `worker`, `status`, `workers list|drain|terminate`.
 - The provider `static` (02 §8): a fixed list of hosts.
 - The scheduler, the queue, the worker lifecycle, the moves of builds after an infrastructure failure.
-- The NixOS modules `services.nixda` (coordinator) and `nixda.worker`.
+- The NixOS modules `services.nixda` (coordinator) and `services.nixda-worker`.
 - The VM tests of 07 level B.
 - Exit test: a client builds through a coordinator on two static workers in a VM test. A worker fails during a
   build, and the build completes on the other worker.

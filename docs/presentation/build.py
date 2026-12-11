@@ -247,7 +247,7 @@ add_text(s, MARGIN, I(3.3), W - 2 * MARGIN, I(1.0),
          size=24, color=SAND, bullets=False)
 add_text(s, MARGIN, I(4.9), W - 2 * MARGIN, I(1.4),
          ["Concept and architecture",
-          f"Status: Phase 0 (concept; spike S-4 done; no code yet) – {DATE}",
+          f"Status: Phase 1 done (the core with static workers, VM tests); AWS next – {DATE}",
           "\"nix da\" (German): \"nothing there\" – with no builds, nixda runs no machines"],
          size=18, color=WHITE, bullets=False)
 _slide_no += 1
@@ -659,9 +659,9 @@ table(s, MARGIN, BODY_TOP, W - 2 * MARGIN, ["ADR", "Decision", "Status"], [
 # 20 Roadmap
 s = new_slide("Roadmap", "plan 05")
 phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, spike S-4 done. AWS spikes S-1, S-2, S-3, "
-           "S-5 wait for the account of the operator.", SAND_LIGHT, AMBER),
-          ("Phase 1 – 0.1", "The core without a cloud", "nixda serve, build-hook (proxy, replay), worker, status; "
-           "provider static; NixOS modules; VM tests.", TEAL_LIGHT, TEAL),
+           "S-5 wait for the account of the operator.", TEAL_LIGHT, TEAL),
+          ("Phase 1 – 0.1", "The core without a cloud", "Done: nixda serve, build-hook (proxy, replay), worker, "
+           "status; provider static; NixOS modules; VM tests basic, worker-lost, dead-man.", SAND_LIGHT, AMBER),
           ("Phase 2 – 0.2", "AWS on demand", "Provider aws, worker image, upload, start from 0, idle timeout, "
            "dead-man check, cost guards, OpenTofu example, metrics.", TEAL_LIGHT, TEAL),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
@@ -676,13 +676,14 @@ for i, (p, t, d, f, l) in enumerate(phases):
 s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
-    "Concept: plans 01 to 07, ADR-0001 to ADR-0010, ideas 0001 to 0006",
-    "Questions 1 to 11 decided",
-    "Devshell: Go 1.27, golangci-lint, awscli2, nixos-anywhere",
-    "Spike S-4: the build hook in a VM test",
+    "Concept: plans 01 to 08, ADR-0001 to ADR-0010, ideas 0001 to 0006",
+    "Questions 1 to 11 decided; spike S-4 done",
+    "Phase 1: nixda (Go), provider static, NixOS modules",
+    "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
+    "(the build moves), dead-man check",
     "!Not done",
-    "No code of nixda yet",
     "No test on AWS yet",
+    "No metrics yet",
 ], size=16)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
@@ -690,7 +691,7 @@ add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     (1, "S-1: nested KVM on m8i spot, VM test speed, prices"),
     (1, "S-2 / S-3: boot time of the prepared AMI and of nixos-anywhere"),
     (1, "S-5: spot interruption with AWS FIS"),
-    "Phase 1: the core with the static provider",
+    "Phase 2: provider aws, worker image, cost guards",
     "!Main risks",
     "Spot + nested virtualization does not work → on-demand m8i (new ADR)",
     "The internal hook protocol of Nix changes → pinned Nix, VM tests",

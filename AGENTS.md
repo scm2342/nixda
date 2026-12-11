@@ -11,7 +11,8 @@ virtualization (KVM in the VM, for NixOS VM tests).
 
 "nix da" is German for "nothing there": with no builds, nixda runs no machines.
 
-**Status: concept (Phase 0). No code yet.** The current plan is `plans/05-roadmap.md`.
+**Status: Phase 1 (the core without a cloud) is done: the provider `static`, the NixOS modules, the VM tests.**
+Phase 2 (AWS) waits for the AWS spikes (an AWS account of the user). The current plan is `plans/05-roadmap.md`.
 
 ## Layout
 
@@ -21,7 +22,8 @@ virtualization (KVM in the VM, for NixOS VM tests).
 | `plans/06-open-questions.md` | Questions without a decision. Decided questions are struck through, with the decision. |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time. |
-| `nix/` | Flake modules (devshell; later packages, the NixOS modules, the worker image, VM tests). |
+| `cmd/nixda/`, `internal/` | The Go code (one binary `nixda`). |
+| `nix/` | Flake modules: devshell, packages, checks, the NixOS modules (`module.nix`, `worker-module.nix`), the VM tests (`tests/`). |
 | `docs/` | The presentation (`docs/README.md`): `docs/presentation/build.py` is its source. |
 | `spikes/` | Throwaway code of the spikes (separate Go modules). Not part of nixda. Results: `plans/spikes/`. |
 

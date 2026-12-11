@@ -13,14 +13,20 @@
 
 The provider `static` uses test nodes as workers. The tests:
 
+Three VM tests (`nix/tests/`, the checks `basic`, `worker-lost`, `dead-man`). The test `basic` has subtests:
+
 | Test | Content |
 |------|---------|
-| `remote-store` | A client builds with `--store ssh-ng://` as a user that is not trusted. The result is on the coordinator and signed. The client substitutes it through HTTP. |
-| `worker-lost` | A worker stops during a build. The build completes on the other worker; the client sees no failure. |
-| `build-failure` | A build that fails is not repeated. |
-| `dead-man` | The coordinator stops. The worker shuts itself down after the heartbeat age. |
-| `isolation` | A fixed-output derivation on a worker cannot reach the metadata address and the private network. |
-| `remote-builder` | The remote builder mode (after spike S-4). |
+| `basic` | Remote store mode: a client builds with `--store ssh-ng://` as a user that is not trusted. The result is on the coordinator and signed. The client substitutes it through HTTP. |
+| `basic` | A build that fails is not repeated. A system without a pool is declined at once, with the reason. |
+| `basic` | Remote builder mode: the chain client → coordinator → worker. An input that the client built itself is refused (06 question 11). |
+| `basic` | `nixda status`, `nixda workers list|drain|terminate`. The idle timeout frees the workers. |
+| `basic` | Isolation: a build user (`nixbld1`) on a worker cannot reach the coordinator through IPv4 and IPv6. |
+| `worker-lost` | A worker stops during a build. The build completes on the other worker; the client sees no failure, but a message about the move. |
+| `dead-man` | The worker stays up with the heartbeats. The daemon stops; the worker shuts itself down after the heartbeat age. |
+
+The isolation test uses `runuser -u nixbld1 curl`, not a fixed-output derivation: the nftables rule matches the group
+`nixbld`, the same for both.
 
 A test node has `/dev/kvm` only with nested virtualization on the test host. Thus, the tests do not need the feature
 `kvm` on the workers.

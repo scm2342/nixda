@@ -22,7 +22,9 @@ Phase 2.
   connect (mode 0660, group `nixda-serve`).
 - Users on the coordinator:
   - `nixda`: the SSH entry of the Nix users (forced command `nix-daemon --stdio`; not trusted).
-  - `nixda-serve`: the daemon. It reads the SSH key for the workers. It cannot read the signing key.
+  - `nixda-serve`: the daemon. It gets a copy of the SSH key for the workers as a systemd credential
+    (`LoadCredential`). It cannot read the signing key. The key file itself is root, mode 0400: OpenSSH refuses a
+    key that the group can read.
   - root: `nix-daemon` and the build hook (a child of `nix-daemon`). Only the hook reads the signing key.
 - Users on a worker: `nixda` (SSH, a `trusted-user` of the `nix-daemon` of the worker). The coordinator connects as
   `ssh-ng://nixda@<worker>`. The machine entry for `build-remote` has the SSH key and the host key of the worker
@@ -48,6 +50,10 @@ The hook asks the daemon for a **lease** of one slot:
   to a new `build-remote`. It does not send the second `# accept` line to `nix-daemon`. Maximum 3 attempts.
 - The hook signs the outputs after a success (`nix store sign`), and exits 0.
 - When the daemon cannot be reached, the hook answers `postpone`, so that the builds wait and do not fail.
+- Messages of the hook for the client are JSON log messages (`@nix {"action":"msg",...}`). After the accept,
+  `nix-daemon` drops all other lines of the hook. Before the accept, other lines go only to the journal.
+- When the lease is lost (renew answers 410), the hook kills the process group of `build-remote` with its `ssh`
+  child. `build-remote` has its own process group and `Pdeathsig`, so that it also stops when the hook stops.
 
 ## 4. The worker monitor and the dead-man check
 
@@ -58,3 +64,14 @@ The hook asks the daemon for a **lease** of one slot:
   (default 15 minutes), or at `hardDeadline`. Before the first heartbeat, the boot time counts as the first heartbeat.
 - The static provider: `Launch` takes a free host of the list, `Terminate` frees it (the host keeps running). The
   dead-man check of a static host is off by default, because a free host gets no heartbeat.
+
+## 5. Results of the VM tests
+
+The VM tests (07 level B) found these gaps. All are fixed:
+
+- The worker key with mode 0440 was refused by OpenSSH for root (the hook).
+- The hook messages after the accept did not reach the client.
+- After a lost worker, the move took 60 s more than necessary (the SSH keepalive): the `ssh` child of
+  `build-remote` kept the stderr pipe open.
+- The isolation did not block the IPv6 network of the test (`2001:db8::/32`). A VPC with IPv6 has global addresses
+  too (03 §5).
