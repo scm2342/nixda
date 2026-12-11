@@ -51,6 +51,11 @@
           }).config.system.build.toplevel;
         s3-system-c = s3c.config.system.build.toplevel;
         s3-disko-c = s3c.config.system.build.diskoScript;
+        # S-5: a build of 15 minutes, interrupted by FIS; it prints a tick each second.
+        s5-slow = pkgs.runCommand "s5-slow" { } ''
+          for i in $(seq 1 900); do echo "tick $i $(date -u +%T)"; sleep 1; done
+          touch $out
+        '';
         # S-2: boot the image locally with UEFI (OVMF) and an NVMe disk, as on Nitro; $out/serial.log is ttyS0.
         s2-boot =
           pkgs.runCommand "s2-boot"
