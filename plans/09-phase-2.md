@@ -35,6 +35,8 @@ the reason of a postpone for the client (§2.4).
 Step g done (2026-12-11): the metrics, the cost estimate, the MCP tools `metrics` and `worker_journal` (§2.5).
 Step h done (2026-12-11): the module options for AWS, `examples/aws/` (the IAM policy, the OpenTofu example), the
 checks `module-aws` and `aws-example`, `nixda config check` (§2.6, §2.7). Next: step i, with the user (§3).
+Step i, the harness done (2026-12-11): `aws-e2e`, the development coordinator, the check `aws-e2e` (§3.1). Next: the
+first run on AWS, with the agreement of the user.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
@@ -219,6 +221,27 @@ condition on a tag requires the value of this coordinator (not only the key, as 
 4. After the idle timeout, no worker runs.
 5. The end check: no instance, launch template version or volume with the tag of the test coordinator remains
    (07 level C).
+
+### 3.1 The harness (decided by the agent, 2026-12-11)
+
+- `nixosConfigurations.dev-coordinator` (`nix/e2e/coordinator.nix`): a QEMU VM with `services.nixda`, the
+  coordinator ID `nixda-dev`, the provider aws with `connect = public`, one pool `kvm` (`m8i.large`, `m8i.xlarge`;
+  spot; at most 2 workers; 2 slots; idle timeout 5 minutes; `imageTag = worker`). Low limits: `maxVcpus = 8`,
+  `maxInstanceHoursPerDay = 4`.
+- The values of a run are not in the Nix store. `aws-e2e` writes them into `.state/aws-e2e/vm/` (ignored by git):
+  the keys, the AWS credentials (`aws configure export-credentials`), and `runtime.json` (the security group, the
+  subnets, the public key). The VM gets this directory as `/mnt/e2e`. The unit `e2e-setup` copies the files to
+  `/run/e2e` and merges `runtime.json` into `config.json` before nixda starts.
+- The VM gets a new disk for each run. Thus, the test builds are never in the store of the coordinator.
+- The test builds (`legacyPackages.x86_64-linux.e2e.quick` and `.long`, `nix/e2e/test.nix`): a NixOS VM test with
+  two nodes. `long` has the same nodes and a sleep of 300 s, so that FIS can interrupt the worker during the build.
+- The client is the Nix client of the host (remote store mode, `ssh-ng://nixda@127.0.0.1`, port forwarding). The
+  script uses a separate root key for `nixda status` in the VM.
+- `aws-e2e selftest` starts the VM without AWS (placeholder values) and checks the setup, the daemon and the access
+  of the client. `aws-e2e cleanup` stops the VM, terminates the workers, and deletes the security groups, the FIS
+  templates and the launch templates of the test. The AMIs stay for the next run.
+- The security groups and the FIS templates have the tag `nixda:coordinator=nixda-e2e` (the permission set
+  `NixdaSpikes` needs the tag key). The coordinator `nixda-dev` does not change them.
 
 ## 4. Risks
 

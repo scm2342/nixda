@@ -71,6 +71,11 @@
               nix build -L ".#checks.$sys.$test" "$@"
             '';
           }
+          {
+            name = "aws-e2e";
+            help = "the level C tests on AWS (plans/09 §3): aws-e2e prepare|selftest|run|check|cleanup|ssh";
+            command = ''exec "$PRJ_ROOT/nix/e2e/aws-e2e.sh" "$@"'';
+          }
         ];
       };
     };

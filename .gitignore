@@ -8,3 +8,4 @@
 /.direnv/
 /.cache/
 /nixda
+/.state/

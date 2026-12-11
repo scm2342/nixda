@@ -133,6 +133,28 @@
                 coordinator-policy.json.tftpl | jq -e '.Statement | length > 10'
               touch $out
             '';
+        # The level C harness (plans/09 §3): shellcheck, and the config of the development coordinator with
+        # placeholder values of a run.
+        aws-e2e =
+          pkgs.runCommand "aws-e2e"
+            {
+              nativeBuildInputs = [
+                pkgs.shellcheck
+                pkgs.jq
+                pkgs.openssh
+              ];
+            }
+            ''
+              shellcheck ${./e2e/aws-e2e.sh}
+              ssh-keygen -q -t ed25519 -N "" -f key
+              jq -n --arg key "$(cat key.pub)" \
+                '{sshPublicKey: $key, providers: {aws: {subnetIds: ["subnet-0"], securityGroupIds: ["sg-0"]}}}' > rt.json
+              jq -s '.[0] * .[1]' ${
+                self.nixosConfigurations.dev-coordinator.config.environment.etc."nixda/config.json".source
+              } rt.json > config.json
+              ${config.packages.nixda}/bin/nixda config check --config config.json
+              touch $out
+            '';
         gofmt = goCheck "gofmt" [ ] ''
           bad=$(gofmt -l cmd internal)
           if [ -n "$bad" ]; then echo "not formatted: $bad"; exit 1; fi

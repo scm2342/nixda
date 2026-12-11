@@ -37,4 +37,5 @@ A test node has `/dev/kvm` only with nested virtualization on the test host. Thu
 - They cost money. The operator runs them (devshell command `aws-e2e`, Phase 2), or permits an agent to run them with
   a budget.
 - Each test ends with a check that no instance with the tag of the test coordinator runs. The test fails if one runs.
-- The exit test of Phase 2 (05) is a level C test.
+- The exit test of Phase 2 (05) is a level C test. The harness: 09 §3.1. The check `aws-e2e` (level A) tests the
+  script and the config of the development coordinator without AWS.
