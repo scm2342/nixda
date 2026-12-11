@@ -43,6 +43,10 @@
             eval = "$PRJ_ROOT/.cache/go-tmp";
           }
           {
+            name = "GOLANGCI_LINT_CACHE";
+            eval = "$PRJ_ROOT/.cache/golangci-lint";
+          }
+          {
             name = "TMPDIR";
             eval = "$PRJ_ROOT/.cache/tmp";
           }

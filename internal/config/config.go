@@ -1,0 +1,215 @@
+// Package config is the configuration of the nixda daemon (a JSON file; the NixOS module services.nixda writes it).
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"time"
+)
+
+// Duration is a time.Duration that is a string in JSON ("10m").
+type Duration time.Duration
+
+// UnmarshalJSON parses "10m" or a number of seconds.
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		var n float64
+		if err2 := json.Unmarshal(b, &n); err2 != nil {
+			return fmt.Errorf("duration: %w", err)
+		}
+		*d = Duration(n * float64(time.Second))
+		return nil
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// MarshalJSON writes the duration as a string.
+func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(time.Duration(d).String()) }
+
+// D returns the time.Duration.
+func (d Duration) D() time.Duration { return time.Duration(d) }
+
+// Config is the configuration of nixda serve.
+type Config struct {
+	CoordinatorID string `json:"coordinatorId"`
+	Socket        string `json:"socket"`
+	StateDir      string `json:"stateDir"`
+	// SSHKeyFile is the private key for the connections to the workers.
+	SSHKeyFile string `json:"sshKeyFile"`
+	// SSH is the ssh binary (default "ssh").
+	SSH string `json:"ssh"`
+	// WorkerUser is the user on the workers (default "nixda").
+	WorkerUser string    `json:"workerUser"`
+	Limits     Limits    `json:"limits"`
+	Intervals  Intervals `json:"intervals"`
+	Providers  Providers `json:"providers"`
+	Pools      []Pool    `json:"pools"`
+}
+
+// Limits are the cost guards (plans/02 §6).
+type Limits struct {
+	// MaxWorkers is the maximum of workers of all pools (0: no limit except the pools).
+	MaxWorkers int `json:"maxWorkers"`
+}
+
+// Intervals of the loops. The defaults are for production; the tests use shorter ones.
+type Intervals struct {
+	Tick            Duration `json:"tick"`            // default 2s
+	Monitor         Duration `json:"monitor"`         // default 30s
+	BootProbe       Duration `json:"bootProbe"`       // default 3s
+	LeaseTimeout    Duration `json:"leaseTimeout"`    // default 2m
+	QueueStale      Duration `json:"queueStale"`      // default 15s: an older entry no longer blocks newer ones
+	QueueExpire     Duration `json:"queueExpire"`     // default 60s
+	MonitorFailures int      `json:"monitorFailures"` // default 3
+}
+
+// Providers has the configuration of each provider.
+type Providers struct {
+	Static *Static `json:"static,omitempty"`
+}
+
+// Static is the provider of fixed hosts.
+type Static struct {
+	Hosts []StaticHost `json:"hosts"`
+}
+
+// StaticHost is one fixed host.
+type StaticHost struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	// HostKey is the public SSH host key ("ssh-ed25519 AAAA…"). It is necessary: no trust on first use.
+	HostKey string `json:"hostKey"`
+	// Pools that can use the host (empty: all pools of the provider static).
+	Pools []string `json:"pools,omitempty"`
+}
+
+// Pool is a set of workers of one type.
+type Pool struct {
+	Name        string   `json:"name"`
+	Provider    string   `json:"provider"`
+	System      string   `json:"system"`
+	Features    []string `json:"features"`
+	MaxWorkers  int      `json:"maxWorkers"`
+	MinWorkers  int      `json:"minWorkers"`
+	MaxJobs     int      `json:"maxJobs"`
+	IdleTimeout Duration `json:"idleTimeout"` // default 10m
+	MaxLifetime Duration `json:"maxLifetime"` // default 12h
+	BootTimeout Duration `json:"bootTimeout"` // default 5m
+}
+
+// Load reads and checks a configuration file.
+func Load(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var c Config
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	c.Defaults()
+	if err := c.Check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &c, nil
+}
+
+func def[T comparable](v *T, d T) {
+	var zero T
+	if *v == zero {
+		*v = d
+	}
+}
+
+// Defaults sets the defaults of the empty fields.
+func (c *Config) Defaults() {
+	def(&c.Socket, "/run/nixda/nixda.sock")
+	def(&c.StateDir, "/var/lib/nixda")
+	def(&c.SSH, "ssh")
+	def(&c.WorkerUser, "nixda")
+	i := &c.Intervals
+	def(&i.Tick, Duration(2*time.Second))
+	def(&i.Monitor, Duration(30*time.Second))
+	def(&i.BootProbe, Duration(3*time.Second))
+	def(&i.LeaseTimeout, Duration(2*time.Minute))
+	def(&i.QueueStale, Duration(15*time.Second))
+	def(&i.QueueExpire, Duration(60*time.Second))
+	def(&i.MonitorFailures, 3)
+	for k := range c.Pools {
+		p := &c.Pools[k]
+		def(&p.MaxJobs, 1)
+		def(&p.IdleTimeout, Duration(10*time.Minute))
+		def(&p.MaxLifetime, Duration(12*time.Hour))
+		def(&p.BootTimeout, Duration(5*time.Minute))
+	}
+}
+
+// Check returns an error for an invalid configuration.
+func (c *Config) Check() error {
+	var errs []error
+	if c.CoordinatorID == "" {
+		errs = append(errs, errors.New("coordinatorId is empty"))
+	}
+	if c.SSHKeyFile == "" {
+		errs = append(errs, errors.New("sshKeyFile is empty"))
+	}
+	names := map[string]bool{}
+	for _, p := range c.Pools {
+		switch {
+		case p.Name == "":
+			errs = append(errs, errors.New("a pool has no name"))
+		case names[p.Name]:
+			errs = append(errs, fmt.Errorf("pool %s: the name is not unique", p.Name))
+		}
+		names[p.Name] = true
+		if p.System == "" {
+			errs = append(errs, fmt.Errorf("pool %s: system is empty", p.Name))
+		}
+		if p.MaxWorkers < p.MinWorkers || p.MaxWorkers < 1 {
+			errs = append(errs, fmt.Errorf("pool %s: maxWorkers must be at least 1 and at least minWorkers", p.Name))
+		}
+		switch p.Provider {
+		case "static":
+			if c.Providers.Static == nil {
+				errs = append(errs, fmt.Errorf("pool %s: the provider static has no configuration", p.Name))
+			}
+		default:
+			errs = append(errs, fmt.Errorf("pool %s: unknown provider %q", p.Name, p.Provider))
+		}
+	}
+	if s := c.Providers.Static; s != nil {
+		for _, h := range s.Hosts {
+			if h.Name == "" || h.Address == "" || h.HostKey == "" {
+				errs = append(errs, fmt.Errorf("static host %q: name, address and hostKey are necessary", h.Name))
+			}
+			for _, p := range h.Pools {
+				if !names[p] {
+					errs = append(errs, fmt.Errorf("static host %s: unknown pool %s", h.Name, p))
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Matches tells if the pool can build a derivation for the system with the required features.
+func (p *Pool) Matches(system string, features []string) bool {
+	if p.System != system {
+		return false
+	}
+	for _, f := range features {
+		if !slices.Contains(p.Features, f) {
+			return false
+		}
+	}
+	return true
+}

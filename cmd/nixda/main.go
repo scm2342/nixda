@@ -1,0 +1,253 @@
+// Command nixda: a Nix remote builder and store that runs the builds on cloud VMs (plans/01).
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/scm2342/nixda/internal/api"
+	"github.com/scm2342/nixda/internal/config"
+	"github.com/scm2342/nixda/internal/daemon"
+	"github.com/scm2342/nixda/internal/hook"
+	"github.com/scm2342/nixda/internal/provider"
+	"github.com/scm2342/nixda/internal/provider/static"
+	"github.com/scm2342/nixda/internal/worker"
+)
+
+// Version is set by the build.
+var Version = "dev"
+
+const usage = `nixda – Nix builds on cloud VMs
+
+Coordinator:
+  nixda serve --config FILE              the daemon
+  nixda build-hook --config FILE V       the build hook of nix-daemon (nix.conf: build-hook)
+  nixda status [--socket PATH] [--json]  pools, workers, waiting builds
+  nixda workers list|drain|terminate [ID]
+
+Worker:
+  nixda worker run [--config FILE]       the dead-man check (a service)
+  nixda worker heartbeat [--config FILE] the heartbeat (the coordinator calls it through SSH)
+
+  nixda version
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch cmd, args := os.Args[1], os.Args[2:]; cmd {
+	case "serve":
+		err = serve(ctx, args)
+	case "build-hook":
+		os.Exit(buildHook(ctx, args))
+	case "status":
+		err = status(ctx, args)
+	case "workers":
+		err = workers(ctx, args)
+	case "worker":
+		err = workerCmd(ctx, args)
+	case "version", "--version":
+		fmt.Println(Version)
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+	default:
+		fmt.Fprintf(os.Stderr, "nixda: unknown command %q\n\n%s", cmd, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "nixda: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func logger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{} // the journal has the time
+			}
+			return a
+		},
+	}))
+}
+
+func serve(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	path := fs.String("config", "/etc/nixda/config.json", "the configuration file")
+	_ = fs.Parse(args)
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(cfg.StateDir, 0o750); err != nil {
+		return err
+	}
+	providers := map[string]provider.Provider{}
+	if cfg.Providers.Static != nil {
+		providers["static"] = static.New(cfg.Providers.Static, time.Now)
+	}
+	prober := daemon.SSHProber{SSH: cfg.SSH, KeyFile: cfg.SSHKeyFile, User: cfg.WorkerUser,
+		Dir: filepath.Join(cfg.StateDir, "known-hosts")}
+	if err := os.MkdirAll(prober.Dir, 0o700); err != nil {
+		return err
+	}
+	log := logger()
+	log.Info("nixda serve", "version", Version, "coordinator", cfg.CoordinatorID, "pools", len(cfg.Pools))
+	d := daemon.New(cfg, providers, prober, time.Now, log)
+	go d.Run(ctx)
+	return d.Serve(ctx)
+}
+
+// hookConfig is the configuration of the build hook (/etc/nixda/hook.json).
+type hookConfig struct {
+	Socket         string `json:"socket"`
+	Nix            string `json:"nix"`
+	SSHKeyFile     string `json:"sshKeyFile"`
+	SigningKeyFile string `json:"signingKeyFile"`
+	MaxAttempts    int    `json:"maxAttempts"`
+}
+
+func buildHook(ctx context.Context, args []string) int {
+	fs := flag.NewFlagSet("build-hook", flag.ContinueOnError)
+	path := fs.String("config", "/etc/nixda/hook.json", "the configuration file")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "usage: nixda build-hook --config FILE <verbosity>")
+		return 2
+	}
+	var c hookConfig
+	b, err := os.ReadFile(*path)
+	if err == nil {
+		err = json.Unmarshal(b, &c)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "nixda build-hook: %s: %v\n", *path, err)
+		return 1
+	}
+	if c.Socket == "" {
+		c.Socket = "/run/nixda/nixda.sock"
+	}
+	if c.Nix == "" {
+		c.Nix = "nix"
+	}
+	h := &hook.Hook{
+		Daemon: api.NewClient(c.Socket),
+		Runner: hook.BuildRemote{Nix: c.Nix, Verbosity: fs.Arg(0),
+			ExtraFiles: []*os.File{nil, os.NewFile(4, "builder-out"), os.NewFile(5, "builder-out-read")}},
+		Signer:      hook.NixSigner{Nix: c.Nix, KeyFile: c.SigningKeyFile},
+		SSHKeyFile:  c.SSHKeyFile,
+		MaxAttempts: c.MaxAttempts,
+	}
+	return h.Run(ctx, os.Stdin, os.Stderr)
+}
+
+func clientFlags(name string, args []string) (*flag.FlagSet, *api.Client, *bool) {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	socket := fs.String("socket", "/run/nixda/nixda.sock", "the socket of the daemon")
+	asJSON := fs.Bool("json", false, "print JSON")
+	_ = fs.Parse(args)
+	return fs, api.NewClient(*socket), asJSON
+}
+
+func status(ctx context.Context, args []string) error {
+	_, c, asJSON := clientFlags("status", args)
+	s, err := c.Status(ctx)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(s)
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintf(tw, "coordinator %s\n\n", s.CoordinatorID)
+	fmt.Fprintln(tw, "POOL\tPROVIDER\tSYSTEM\tWORKERS\tSLOTS FREE/ALL\tWAITING")
+	for _, p := range s.Pools {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%d/%d\t%d\n", p.Name, p.Provider, p.System, p.Workers, p.MaxWorkers,
+			p.FreeSlots, p.Slots, p.Waiting)
+	}
+	fmt.Fprintln(tw)
+	printWorkers(tw, s.Workers)
+	if len(s.Queue) > 0 {
+		fmt.Fprintln(tw, "\nWAITING SINCE\tPOOL\tDERIVATION")
+		for _, q := range s.Queue {
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", time.Since(q.Since).Round(time.Second), q.Pool, q.DrvPath)
+		}
+	}
+	return tw.Flush()
+}
+
+func printWorkers(tw *tabwriter.Writer, ws []api.WorkerState) {
+	fmt.Fprintln(tw, "WORKER\tPOOL\tINSTANCE\tADDRESS\tSTATE\tBUILDS\tAGE\tHEARTBEAT")
+	for _, w := range ws {
+		hb := "-"
+		if !w.Heartbeat.IsZero() {
+			hb = time.Since(w.Heartbeat).Round(time.Second).String() + " ago"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%s\t%s\n", w.ID, w.Pool, w.Instance, w.Address, w.State,
+			len(w.Leases), w.Slots, time.Since(w.Created).Round(time.Second), hb)
+	}
+}
+
+func workers(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	act := args[0]
+	fs, c, asJSON := clientFlags("workers", args[1:])
+	switch act {
+	case "list":
+		s, err := c.Status(ctx)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return json.NewEncoder(os.Stdout).Encode(s.Workers)
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		printWorkers(tw, s.Workers)
+		return tw.Flush()
+	case "drain", "terminate":
+		if fs.NArg() != 1 {
+			return fmt.Errorf("usage: nixda workers %s <worker ID>", act)
+		}
+		return c.WorkerAction(ctx, fs.Arg(0), act)
+	default:
+		return fmt.Errorf("unknown action %q (list, drain, terminate)", act)
+	}
+}
+
+func workerCmd(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: nixda worker run|heartbeat [--config FILE]")
+	}
+	fs := flag.NewFlagSet("worker", flag.ExitOnError)
+	path := fs.String("config", "/etc/nixda/worker.json", "the configuration file")
+	_ = fs.Parse(args[1:])
+	c, err := worker.Load(*path)
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "run":
+		return worker.Run(ctx, c, logger())
+	case "heartbeat":
+		return worker.Heartbeat(c)
+	default:
+		return fmt.Errorf("unknown action %q (run, heartbeat)", args[0])
+	}
+}

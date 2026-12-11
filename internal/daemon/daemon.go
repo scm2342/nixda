@@ -1,0 +1,627 @@
+// Package daemon is the nixda daemon (nixda serve): the pools, the queue, the leases of the build hook, the worker
+// lifecycle, the worker monitor (plans/02 §4, §5; plans/08 §3, §4).
+package daemon
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/scm2342/nixda/internal/api"
+	"github.com/scm2342/nixda/internal/config"
+	"github.com/scm2342/nixda/internal/provider"
+)
+
+// State is the state of a worker (plans/02 §5).
+type State string
+
+// The states. A worker that is gone is removed from the list.
+const (
+	Booting     State = "booting"
+	Ready       State = "ready"
+	Draining    State = "draining"
+	Terminating State = "terminating"
+	Lost        State = "lost"
+)
+
+// Prober checks a worker and writes its heartbeat (ssh … nixda worker heartbeat).
+type Prober interface {
+	Heartbeat(ctx context.Context, inst provider.Instance) error
+}
+
+type worker struct {
+	id        string
+	pool      *config.Pool
+	inst      provider.Instance
+	state     State
+	reason    string
+	leases    map[string]bool
+	created   time.Time
+	lastBusy  time.Time
+	heartbeat time.Time
+	failures  int
+	probing   bool
+}
+
+type lease struct {
+	id, worker, drv string
+	expires         time.Time
+}
+
+type entry struct {
+	drv, pool   string
+	first, last time.Time
+}
+
+type poolState struct {
+	launching   int
+	nextLaunch  time.Time
+	backoff     time.Duration
+	lastFailure string
+}
+
+// Daemon is the state of nixda serve.
+type Daemon struct {
+	cfg       *config.Config
+	now       func() time.Time
+	providers map[string]provider.Provider
+	prober    Prober
+	log       *slog.Logger
+	kick      chan struct{}
+
+	mu      sync.Mutex
+	workers map[string]*worker
+	leases  map[string]*lease
+	queue   map[string]*entry
+	pools   map[string]*poolState
+}
+
+// New returns a daemon. now is the clock (time.Now in production).
+func New(cfg *config.Config, providers map[string]provider.Provider, prober Prober, now func() time.Time,
+	log *slog.Logger) *Daemon {
+	d := &Daemon{cfg: cfg, now: now, providers: providers, prober: prober, log: log, kick: make(chan struct{}, 1),
+		workers: map[string]*worker{}, leases: map[string]*lease{}, queue: map[string]*entry{},
+		pools: map[string]*poolState{}}
+	for _, p := range cfg.Pools {
+		d.pools[p.Name] = &poolState{}
+	}
+	return d
+}
+
+func newID(prefix string) string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return prefix + hex.EncodeToString(b[:])
+}
+
+func (d *Daemon) pool(name string) *config.Pool {
+	for i := range d.cfg.Pools {
+		if d.cfg.Pools[i].Name == name {
+			return &d.cfg.Pools[i]
+		}
+	}
+	return nil
+}
+
+func (d *Daemon) wake() {
+	select {
+	case d.kick <- struct{}{}:
+	default:
+	}
+}
+
+// Adopt reads the VMs of all providers (after a start of the daemon) and adds them as booting: the boot probe makes
+// them ready, or they are removed after the boot timeout. VMs of an unknown pool are terminated.
+func (d *Daemon) Adopt(ctx context.Context) {
+	for name, p := range d.providers {
+		insts, err := p.List(ctx)
+		if err != nil {
+			d.log.Error("list the VMs", "provider", name, "err", err)
+			continue
+		}
+		for _, inst := range insts {
+			pool := d.pool(inst.Pool)
+			if pool == nil || pool.Provider != name {
+				d.log.Warn("terminate a VM of an unknown pool", "instance", inst.ID, "pool", inst.Pool)
+				if err := p.Terminate(ctx, inst.ID); err != nil {
+					d.log.Error("terminate", "instance", inst.ID, "err", err)
+				}
+				continue
+			}
+			d.mu.Lock()
+			d.addWorker(pool, inst, newID("w-"))
+			d.mu.Unlock()
+		}
+	}
+}
+
+func (d *Daemon) addWorker(pool *config.Pool, inst provider.Instance, id string) *worker {
+	now := d.now()
+	w := &worker{id: id, pool: pool, inst: inst, state: Booting, leases: map[string]bool{}, created: now,
+		lastBusy: now}
+	if !inst.Created.IsZero() && inst.Created.Before(now) {
+		w.created = inst.Created
+	}
+	d.workers[w.id] = w
+	d.log.Info("worker added", "worker", w.id, "pool", pool.Name, "instance", inst.ID, "address", inst.Address)
+	return w
+}
+
+func (d *Daemon) matchPool(system string, features []string) *config.Pool {
+	for i := range d.cfg.Pools {
+		if d.cfg.Pools[i].Matches(system, features) {
+			return &d.cfg.Pools[i]
+		}
+	}
+	return nil
+}
+
+// Acquire is the request of the build hook for a slot.
+func (d *Daemon) Acquire(req api.AcquireRequest) api.AcquireResponse {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.now()
+	pool := d.matchPool(req.System, req.Features)
+	if pool == nil {
+		return api.AcquireResponse{Decision: api.Decline, Reason: fmt.Sprintf(
+			"no pool of nixda builds %s with the features [%s]", req.System, strings.Join(req.Features, " "))}
+	}
+	e := d.queue[req.DrvPath]
+	if e == nil || e.pool != pool.Name {
+		e = &entry{drv: req.DrvPath, pool: pool.Name, first: now}
+		d.queue[req.DrvPath] = e
+	}
+	e.last = now
+	stale := d.cfg.Intervals.QueueStale.D()
+	for _, o := range d.queue {
+		if o != e && o.pool == e.pool && o.first.Before(e.first) && now.Sub(o.last) <= stale {
+			d.wake()
+			return api.AcquireResponse{Decision: api.Postpone}
+		}
+	}
+	w := d.freeWorker(pool.Name)
+	if w == nil {
+		d.wake()
+		return api.AcquireResponse{Decision: api.Postpone}
+	}
+	l := &lease{id: newID("l-"), worker: w.id, drv: req.DrvPath, expires: now.Add(d.cfg.Intervals.LeaseTimeout.D())}
+	d.leases[l.id] = l
+	w.leases[l.id] = true
+	w.lastBusy = now
+	delete(d.queue, req.DrvPath)
+	d.log.Info("lease", "lease", l.id, "worker", w.id, "drv", req.DrvPath, "attempt", req.Attempt)
+	return api.AcquireResponse{Decision: api.Accept, LeaseID: l.id, Worker: &api.WorkerRef{
+		ID:       w.id,
+		StoreURI: "ssh-ng://" + d.cfg.WorkerUser + "@" + w.inst.Address,
+		HostKey:  w.inst.HostKey,
+		System:   pool.System,
+		Features: pool.Features,
+	}}
+}
+
+// freeWorker returns the ready worker of the pool with a free slot and the most leases (so that other workers can go
+// idle); for equal leases the oldest one.
+func (d *Daemon) freeWorker(pool string) *worker {
+	var best *worker
+	for _, w := range d.workers {
+		if w.pool.Name != pool || w.state != Ready || len(w.leases) >= w.pool.MaxJobs {
+			continue
+		}
+		if best == nil || len(w.leases) > len(best.leases) ||
+			(len(w.leases) == len(best.leases) && w.created.Before(best.created)) {
+			best = w
+		}
+	}
+	return best
+}
+
+// ErrUnknownLease is returned for a lease that does not exist (any more).
+var ErrUnknownLease = errors.New("unknown lease")
+
+// Renew extends a lease.
+func (d *Daemon) Renew(id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	l := d.leases[id]
+	if l == nil {
+		return ErrUnknownLease
+	}
+	l.expires = d.now().Add(d.cfg.Intervals.LeaseTimeout.D())
+	return nil
+}
+
+// Release ends a lease. For a failure, it checks the worker and tells the hook whether to build again elsewhere.
+func (d *Daemon) Release(ctx context.Context, id string, outcome api.Outcome) api.ReleaseResponse {
+	d.mu.Lock()
+	l := d.leases[id]
+	if l == nil {
+		d.mu.Unlock()
+		if outcome == api.Failure {
+			return api.ReleaseResponse{Verdict: api.Retry, Reason: "the lease expired"}
+		}
+		return api.ReleaseResponse{}
+	}
+	delete(d.leases, id)
+	w := d.workers[l.worker]
+	if w != nil {
+		delete(w.leases, id)
+		w.lastBusy = d.now()
+	}
+	if outcome == api.Success {
+		d.mu.Unlock()
+		d.wake()
+		return api.ReleaseResponse{}
+	}
+	if w == nil {
+		d.mu.Unlock()
+		return api.ReleaseResponse{Verdict: api.Retry, Reason: "the worker is gone"}
+	}
+	switch w.state {
+	case Lost, Draining, Terminating:
+		reason := fmt.Sprintf("the worker is %s", w.state)
+		if w.reason != "" {
+			reason += " (" + w.reason + ")"
+		}
+		d.mu.Unlock()
+		return api.ReleaseResponse{Verdict: api.Retry, Reason: reason}
+	}
+	inst := w.inst
+	d.mu.Unlock()
+
+	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	err := d.prober.Heartbeat(pctx, inst)
+	cancel()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err != nil {
+		if w := d.workers[l.worker]; w != nil && (w.state == Ready || w.state == Booting) {
+			d.setState(w, Lost, "no answer after a failed build: "+err.Error())
+		}
+		d.wake()
+		return api.ReleaseResponse{Verdict: api.Retry, Reason: "the worker does not answer"}
+	}
+	d.wake()
+	return api.ReleaseResponse{Verdict: api.Final}
+}
+
+func (d *Daemon) setState(w *worker, s State, reason string) {
+	if w.state == s {
+		return
+	}
+	d.log.Info("worker state", "worker", w.id, "from", string(w.state), "to", string(s), "reason", reason)
+	w.state, w.reason = s, reason
+}
+
+type action struct {
+	launch    *config.Pool
+	terminate *worker
+}
+
+// Tick runs one round of the pool manager: expired leases and queue entries, idle and old workers, terminations,
+// launches. The cloud calls run outside the lock.
+func (d *Daemon) Tick(ctx context.Context) {
+	acts := d.plan()
+	for _, a := range acts {
+		if a.terminate != nil {
+			d.terminate(ctx, a.terminate)
+		} else {
+			d.launch(ctx, a.launch)
+		}
+	}
+}
+
+func (d *Daemon) plan() []action {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.now()
+	var acts []action
+	for id, l := range d.leases {
+		if now.After(l.expires) {
+			d.log.Warn("lease expired", "lease", id, "worker", l.worker, "drv", l.drv)
+			delete(d.leases, id)
+			if w := d.workers[l.worker]; w != nil {
+				delete(w.leases, id)
+			}
+		}
+	}
+	for drv, e := range d.queue {
+		if now.Sub(e.last) > d.cfg.Intervals.QueueExpire.D() {
+			delete(d.queue, drv)
+		}
+	}
+	active := map[string]int{}
+	for _, w := range d.workers {
+		if w.state == Booting || w.state == Ready {
+			active[w.pool.Name]++
+		}
+	}
+	for _, w := range d.sortedWorkers() {
+		p := w.pool
+		switch w.state {
+		case Ready:
+			if now.Sub(w.created) > p.MaxLifetime.D() {
+				d.setState(w, Draining, "maximum lifetime")
+				active[p.Name]--
+			} else if len(w.leases) == 0 && now.Sub(w.lastBusy) > p.IdleTimeout.D() && active[p.Name] > p.MinWorkers {
+				d.setState(w, Draining, "idle")
+				active[p.Name]--
+			}
+		case Booting:
+			if now.Sub(w.created) > p.BootTimeout.D() {
+				d.setState(w, Terminating, "boot timeout")
+				active[p.Name]--
+				acts = append(acts, action{terminate: w})
+				continue
+			}
+		case Lost:
+			d.setState(w, Terminating, w.reason)
+			acts = append(acts, action{terminate: w})
+			continue
+		}
+		if w.state == Draining && len(w.leases) == 0 {
+			d.setState(w, Terminating, w.reason)
+			acts = append(acts, action{terminate: w})
+		}
+	}
+	total := 0
+	for _, w := range d.workers {
+		if w.state == Booting || w.state == Ready {
+			total++
+		}
+	}
+	for i := range d.cfg.Pools {
+		p := &d.cfg.Pools[i]
+		ps := d.pools[p.Name]
+		total += ps.launching
+		if now.Before(ps.nextLaunch) {
+			continue
+		}
+		demand, capacity := 0, ps.launching*p.MaxJobs
+		for _, e := range d.queue {
+			if e.pool == p.Name {
+				demand++
+			}
+		}
+		for _, w := range d.workers {
+			if w.pool.Name != p.Name {
+				continue
+			}
+			switch w.state {
+			case Ready:
+				capacity += p.MaxJobs - len(w.leases)
+			case Booting:
+				capacity += p.MaxJobs
+			}
+		}
+		n := 0
+		if demand > capacity {
+			n = (demand - capacity + p.MaxJobs - 1) / p.MaxJobs
+		}
+		if have := active[p.Name] + ps.launching; have+n < p.MinWorkers {
+			n = p.MinWorkers - have
+		}
+		if room := p.MaxWorkers - active[p.Name] - ps.launching; n > room {
+			n = room
+		}
+		if max := d.cfg.Limits.MaxWorkers; max > 0 && total+n > max {
+			n = max - total
+		}
+		for range max(n, 0) {
+			ps.launching++
+			total++
+			acts = append(acts, action{launch: p})
+		}
+	}
+	return acts
+}
+
+func (d *Daemon) sortedWorkers() []*worker {
+	l := make([]*worker, 0, len(d.workers))
+	for _, w := range d.workers {
+		l = append(l, w)
+	}
+	sort.Slice(l, func(i, j int) bool { return l[i].created.Before(l[j].created) })
+	return l
+}
+
+func (d *Daemon) launch(ctx context.Context, p *config.Pool) {
+	id := newID("w-")
+	inst, err := d.providers[p.Provider].Launch(ctx, provider.LaunchSpec{Pool: *p, WorkerID: id})
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ps := d.pools[p.Name]
+	ps.launching--
+	if err != nil {
+		if ps.backoff == 0 {
+			ps.backoff = 5 * time.Second
+		} else {
+			ps.backoff = min(2*ps.backoff, 5*time.Minute)
+		}
+		ps.nextLaunch = d.now().Add(ps.backoff)
+		ps.lastFailure = err.Error()
+		lvl := slog.LevelError
+		if errors.Is(err, provider.ErrNoCapacity) {
+			lvl = slog.LevelWarn
+		}
+		d.log.Log(ctx, lvl, "launch failed", "pool", p.Name, "err", err, "next", ps.backoff)
+		return
+	}
+	ps.backoff, ps.lastFailure = 0, ""
+	d.addWorker(p, inst, id)
+}
+
+func (d *Daemon) terminate(ctx context.Context, w *worker) {
+	err := d.providers[w.pool.Provider].Terminate(ctx, w.inst.ID)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err != nil {
+		d.log.Error("terminate failed; next try in the next round", "worker", w.id, "err", err)
+		w.state = Lost // the next plan() tries again
+		return
+	}
+	for id := range w.leases {
+		delete(d.leases, id)
+	}
+	delete(d.workers, w.id)
+	d.log.Info("worker gone", "worker", w.id, "instance", w.inst.ID, "reason", w.reason)
+}
+
+// ProbeBooting checks the booting workers once; a worker that answers becomes ready.
+func (d *Daemon) ProbeBooting(ctx context.Context) {
+	d.probe(ctx, func(w *worker) bool { return w.state == Booting }, true)
+}
+
+// Monitor writes the heartbeat of each ready and draining worker once (plans/08 §4).
+func (d *Daemon) Monitor(ctx context.Context) {
+	d.probe(ctx, func(w *worker) bool { return w.state == Ready || w.state == Draining }, false)
+}
+
+func (d *Daemon) probe(ctx context.Context, sel func(*worker) bool, boot bool) {
+	d.mu.Lock()
+	var ws []*worker
+	for _, w := range d.workers {
+		if sel(w) && !w.probing {
+			w.probing = true
+			ws = append(ws, w)
+		}
+	}
+	d.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, w := range ws {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			err := d.prober.Heartbeat(pctx, w.inst)
+			cancel()
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			w.probing = false
+			if d.workers[w.id] != w {
+				return
+			}
+			if err == nil {
+				w.heartbeat, w.failures = d.now(), 0
+				if boot && w.state == Booting {
+					w.lastBusy = d.now()
+					d.setState(w, Ready, "answers")
+					d.wake()
+				}
+				return
+			}
+			if boot {
+				return // the boot timeout removes it
+			}
+			w.failures++
+			d.log.Warn("heartbeat failed", "worker", w.id, "failures", w.failures, "err", err)
+			if w.failures >= d.cfg.Intervals.MonitorFailures {
+				d.setState(w, Lost, "no heartbeat: "+err.Error())
+				d.wake()
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// WorkerAction is a request of the operator: drain or terminate.
+func (d *Daemon) WorkerAction(id, act string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	w := d.workers[id]
+	if w == nil {
+		return fmt.Errorf("unknown worker %s", id)
+	}
+	switch act {
+	case "drain":
+		if w.state == Ready || w.state == Booting {
+			d.setState(w, Draining, "operator")
+		}
+	case "terminate":
+		if w.state != Terminating {
+			d.setState(w, Lost, "terminated by the operator")
+		}
+	default:
+		return fmt.Errorf("unknown action %q (drain, terminate)", act)
+	}
+	d.wake()
+	return nil
+}
+
+// Status returns the state for nixda status.
+func (d *Daemon) Status() api.Status {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := api.Status{CoordinatorID: d.cfg.CoordinatorID, Workers: []api.WorkerState{}, Queue: []api.QueueEntry{}}
+	for _, p := range d.cfg.Pools {
+		ps := api.PoolStatus{Name: p.Name, Provider: p.Provider, System: p.System, MaxWorkers: p.MaxWorkers}
+		for _, w := range d.workers {
+			if w.pool.Name != p.Name {
+				continue
+			}
+			ps.Workers++
+			if w.state == Ready {
+				ps.Slots += p.MaxJobs
+				ps.FreeSlots += p.MaxJobs - len(w.leases)
+			}
+		}
+		for _, e := range d.queue {
+			if e.pool == p.Name {
+				ps.Waiting++
+			}
+		}
+		s.Pools = append(s.Pools, ps)
+	}
+	for _, w := range d.sortedWorkers() {
+		ws := api.WorkerState{ID: w.id, Pool: w.pool.Name, Instance: w.inst.ID, Address: w.inst.Address,
+			State: string(w.state), Slots: w.pool.MaxJobs, Created: w.created, LastBusy: w.lastBusy,
+			Heartbeat: w.heartbeat, Leases: []string{}}
+		for l := range w.leases {
+			ws.Leases = append(ws.Leases, d.leases[l].drv)
+		}
+		sort.Strings(ws.Leases)
+		s.Workers = append(s.Workers, ws)
+	}
+	for _, e := range d.queue {
+		s.Queue = append(s.Queue, api.QueueEntry{DrvPath: e.drv, Pool: e.pool, Since: e.first})
+	}
+	sort.Slice(s.Queue, func(i, j int) bool { return s.Queue[i].Since.Before(s.Queue[j].Since) })
+	return s
+}
+
+// Run runs the loops until ctx ends.
+func (d *Daemon) Run(ctx context.Context) {
+	d.Adopt(ctx)
+	go d.loop(ctx, d.cfg.Intervals.BootProbe.D(), d.ProbeBooting)
+	go d.loop(ctx, d.cfg.Intervals.Monitor.D(), d.Monitor)
+	t := time.NewTicker(d.cfg.Intervals.Tick.D())
+	defer t.Stop()
+	for {
+		d.Tick(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-d.kick:
+		}
+	}
+}
+
+func (d *Daemon) loop(ctx context.Context, every time.Duration, f func(context.Context)) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		f(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
