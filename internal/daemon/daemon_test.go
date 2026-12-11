@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -43,6 +44,8 @@ type fakeProvider struct {
 	listed     []provider.Instance
 	specs      []provider.LaunchSpec
 	noHostKey  bool // like a cloud provider: the daemon uses the key of the boot data
+	instType   string
+	market     string
 }
 
 func (p *fakeProvider) Launch(_ context.Context, s provider.LaunchSpec) (provider.Instance, error) {
@@ -62,17 +65,23 @@ func (p *fakeProvider) Launch(_ context.Context, s provider.LaunchSpec) (provide
 	if p.noHostKey {
 		hk = ""
 	}
-	return provider.Instance{ID: id, Pool: s.Pool.Name, Address: "10.0.0." + fmt.Sprint(p.n), HostKey: hk}, nil
+	return provider.Instance{ID: id, Pool: s.Pool.Name, Address: "10.0.0." + fmt.Sprint(p.n), HostKey: hk,
+		Type: p.instType, Market: p.market}, nil
 }
 
 func (p *fakeProvider) Terminate(_ context.Context, id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.terminated = append(p.terminated, id)
+	p.listed = slices.DeleteFunc(p.listed, func(i provider.Instance) bool { return i.ID == id })
 	return nil
 }
 
-func (p *fakeProvider) List(context.Context) ([]provider.Instance, error) { return p.listed, nil }
+func (p *fakeProvider) List(context.Context) ([]provider.Instance, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.listed), nil
+}
 
 type fakeProber struct {
 	mu      sync.Mutex
@@ -124,6 +133,12 @@ func newEnv(t *testing.T, cfg *config.Config) *env {
 		ctx: context.Background()}
 	e.d = New(cfg, map[string]provider.Provider{"fake": e.p}, e.pr, e.c.now, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return e
+}
+
+// monitor advances the clock by the interval of the heartbeat and runs the monitor once.
+func (e *env) monitor() {
+	e.c.add(e.d.cfg.Intervals.Monitor.D())
+	e.d.Monitor(e.ctx)
 }
 
 // boot runs a tick (launches) and a boot probe (the new workers become ready).
@@ -369,12 +384,12 @@ func TestMonitorMarksLost(t *testing.T) {
 	e.d.Acquire(req(1))
 	e.boot()
 	e.pr.setDown("i-1", true)
-	e.d.Monitor(e.ctx)
-	e.d.Monitor(e.ctx)
+	e.monitor()
+	e.monitor()
 	if e.states()["ready"] != 1 {
 		t.Fatalf("lost too early: %v", e.states())
 	}
-	e.d.Monitor(e.ctx)
+	e.monitor()
 	if e.states()["lost"] != 1 {
 		t.Fatalf("states %v", e.states())
 	}
@@ -506,7 +521,7 @@ func TestLostWorkerLeases(t *testing.T) {
 	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
 	e.pr.setDown("i-1", true)
 	for range 3 {
-		e.d.Monitor(e.ctx)
+		e.monitor()
 	}
 	if err := e.d.Renew(r.LeaseID); !errors.Is(err, ErrWorkerLost) {
 		t.Fatalf("renew: %v", err)
@@ -637,7 +652,7 @@ func TestSpotNoticeDrains(t *testing.T) {
 	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
 	stop := e.c.now().Add(2 * time.Minute)
 	e.pr.setReport("i-1", api.HeartbeatReport{InstanceAction: &api.SpotAction{Action: "terminate", Time: stop}})
-	e.d.Monitor(e.ctx)
+	e.monitor()
 	w := e.d.Status().Workers[0]
 	if w.State != string(Draining) || !strings.Contains(w.Reason, "spot interruption notice") {
 		t.Fatalf("worker %+v", w)
@@ -680,7 +695,7 @@ func TestRebalanceDrains(t *testing.T) {
 	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
 	now := e.c.now()
 	e.pr.setReport("i-1", api.HeartbeatReport{Rebalance: &now})
-	e.d.Monitor(e.ctx)
+	e.monitor()
 	if w := e.d.Status().Workers[0]; w.State != string(Draining) || w.Reason != "spot rebalance recommendation" {
 		t.Fatalf("worker %+v", w)
 	}

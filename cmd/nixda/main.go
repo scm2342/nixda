@@ -8,9 +8,11 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -299,11 +301,22 @@ func status(ctx context.Context, args []string) error {
 		switch {
 		case p.Error != "":
 			problem = "error: " + p.Error
+		case p.Limited != "":
+			problem = "limit: " + p.Limited
 		case p.LastFailure != "":
 			problem = "launch failed: " + p.LastFailure
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%d/%d\t%d\t%s\n", p.Name, p.Provider, p.System, p.Workers, p.MaxWorkers,
 			p.FreeSlots, p.Slots, p.Waiting, problem)
+	}
+	if len(s.InstanceHours) > 0 {
+		var parts []string
+		total := 0.0
+		for _, t := range slices.Sorted(maps.Keys(s.InstanceHours)) {
+			parts = append(parts, fmt.Sprintf("%s %.2f", t, s.InstanceHours[t]))
+			total += s.InstanceHours[t]
+		}
+		fmt.Fprintf(tw, "\ninstance hours today (UTC): %.2f (%s)\n", total, strings.Join(parts, ", "))
 	}
 	fmt.Fprintln(tw)
 	printWorkers(tw, s.Workers)

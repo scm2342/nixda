@@ -30,6 +30,8 @@ Step d done (2026-12-11): `nixda worker boot` and `nixda worker spot-watch`, `se
 system `worker-aws` and the package `worker-image-aws`, the VM test `aws-worker` (§2.2).
 Step e done (2026-12-11) without the upload on AWS: the first upload is the first step of the level C tests (§3),
 because an upload alone repeats S-2.
+Step f done (2026-12-11): the comparison with the cloud, the cost guards, the heartbeat of spot workers every 10 s,
+the reason of a postpone for the client (§2.4).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
@@ -111,12 +113,24 @@ because an upload alone repeats S-2.
 
 ### 2.4 Cost guards and state
 
-- Limits of 02 §6: `maxWorkers` for each pool, `limits.maxVcpus` in total, `limits.maxInstanceHoursPerDay`.
-- The instance hours of the day (UTC) are in a small JSON file in the state directory (`StateDir`). This is not a
-  database: the cloud stays the source of truth for the workers (02 §2.2). After a restart, the daemon adds the
-  hours of the running workers from their launch times.
-- At the limit, the daemon starts no new workers. Waiting builds get `postpone` with a message for the client
-  ("the daily limit of instance hours is reached").
+- Limits of 02 §6: `maxWorkers` for each pool, `limits.maxVcpus` in total, `limits.maxInstanceHoursPerDay`. Only
+  cloud workers count (not the provider `static`).
+- The vCPUs of an instance type come from its size (`large` 2, `xlarge` 4, `4xlarge` 16). A running worker counts
+  with its type; a launch counts with the largest type of its pool. With `maxVcpus`, the configuration check refuses
+  a type with an unknown size (for example `metal`).
+- The instance hours of the day (UTC) are in `usage.json` in the state directory (`StateDir`), by instance type.
+  The daemon counts them at each round of the pool manager and writes the file at each comparison with the cloud
+  (each minute). This is not a database: the cloud stays the source of truth for the workers (02 §2.2). After a
+  restart, the daemon adds the hours of the running workers from the time of the last write (or from their launch
+  times, at the earliest from the start of the day).
+- At a limit, the daemon starts no new workers; the running workers continue. Waiting builds get `postpone` with
+  the reason; the build hook shows it to the client once, and again when it changes ("nixda: the build waits: the
+  daily limit of instance hours (200) is reached; …"). `nixda status` shows it as the problem of the pool, and the
+  instance hours of the day.
+- The comparison with the cloud (each minute, `intervals.reconcile`): a VM with the tag of the coordinator that the
+  daemon does not know is terminated; a worker whose VM is not in the list is `lost` (its builds move). Both only
+  for VMs older than 3 minutes (a launch takes up to a minute; the lists of EC2 are eventually consistent).
+- The heartbeat of spot workers comes every 10 s (`intervals.monitorSpot`), of the other workers every 30 s.
 - The cost estimate of `nixda status`: the instance hours of each type × the spot price (`DescribeSpotPriceHistory`,
   cached for one hour).
 

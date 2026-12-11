@@ -75,10 +75,12 @@ type ReleaseResponse struct {
 
 // Status is the state of the daemon (nixda status).
 type Status struct {
-	CoordinatorID string        `json:"coordinatorId"`
-	Pools         []PoolStatus  `json:"pools"`
-	Workers       []WorkerState `json:"workers"`
-	Queue         []QueueEntry  `json:"queue"`
+	CoordinatorID string `json:"coordinatorId"`
+	// InstanceHours are the instance hours of the cloud workers today (UTC), by instance type.
+	InstanceHours map[string]float64 `json:"instanceHours,omitempty"`
+	Pools         []PoolStatus       `json:"pools"`
+	Workers       []WorkerState      `json:"workers"`
+	Queue         []QueueEntry       `json:"queue"`
 }
 
 // PoolStatus is the state of one pool.
@@ -95,6 +97,8 @@ type PoolStatus struct {
 	LastFailure string `json:"lastFailure,omitempty"`
 	// Error is set when the pool cannot launch (a permanent error, plans/09 §2.1).
 	Error string `json:"error,omitempty"`
+	// Limited is set when a cost guard stops the launches of the pool (plans/09 §2.4).
+	Limited string `json:"limited,omitempty"`
 }
 
 // WorkerState is the state of one worker.

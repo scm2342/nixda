@@ -43,3 +43,23 @@ func TestAWSChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestInstanceVCPUs(t *testing.T) {
+	for typ, want := range map[string]int{"m8i.large": 2, "m8i.xlarge": 4, "m8i.4xlarge": 16, "c8i.48xlarge": 192,
+		"m8i.metal-48xl": 0, "bad": 0, "t3.medium": 1} {
+		if got := InstanceVCPUs(typ); got != want {
+			t.Errorf("%s: %d, want %d", typ, got, want)
+		}
+	}
+	p := Pool{InstanceTypes: []string{"m8i.2xlarge", "c8i.4xlarge"}}
+	if p.MaxVCPUs() != 16 {
+		t.Fatal(p.MaxVCPUs())
+	}
+	c := awsConfig()
+	c.Limits.MaxVcpus = 64
+	c.Pools[0].InstanceTypes = []string{"m8i.metal-48xl"}
+	c.Defaults()
+	if err := c.Check(); err == nil || !strings.Contains(err.Error(), "not known") {
+		t.Fatal(err)
+	}
+}

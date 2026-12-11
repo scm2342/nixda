@@ -49,6 +49,8 @@ type Hook struct {
 	Sleep         func(time.Duration)
 
 	daemonDown bool
+	// postponed is the last reason of a postpone that the user saw (a cost guard; plans/09 §2.4).
+	postponed string
 }
 
 func (h *Hook) defaults() {
@@ -103,6 +105,11 @@ func (h *Hook) Run(ctx context.Context, stdin io.Reader, stderr io.Writer) int {
 		h.daemonDown = false
 		switch resp.Decision {
 		case api.Postpone:
+			// nix-daemon asks again every few seconds: show a reason only when it changes.
+			if resp.Reason != "" && resp.Reason != h.postponed {
+				logMsg(stderr, lvlWarn, "nixda: the build waits: %s", resp.Reason)
+			}
+			h.postponed = resp.Reason
 			fmt.Fprint(stderr, "# postpone\n")
 		case api.Decline:
 			if resp.Reason != "" {

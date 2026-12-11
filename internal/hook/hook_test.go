@@ -225,6 +225,16 @@ func TestDaemonDownPostpones(t *testing.T) {
 	}
 }
 
+func TestPostponeReasonOnce(t *testing.T) {
+	limit := api.AcquireResponse{Decision: api.Postpone, Reason: "the limit of 64 vCPUs is reached"}
+	d := &fakeDaemon{acquire: []api.AcquireResponse{limit, limit, {Decision: api.Postpone}, limit}}
+	var out bytes.Buffer
+	newHook(d, &fakeRunner{}, &fakeSigner{}).Run(context.Background(), bytes.NewReader(daemonInput(4, false)), &out)
+	if strings.Count(out.String(), "64 vCPUs") != 2 || strings.Count(out.String(), "# postpone\n") != 4 {
+		t.Fatalf("output %q: the reason once, and again after a change", out.String())
+	}
+}
+
 func TestDecline(t *testing.T) {
 	d := &fakeDaemon{acquire: []api.AcquireResponse{{Decision: api.Decline, Reason: "no pool for aarch64-linux"}}}
 	var out bytes.Buffer

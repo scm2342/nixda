@@ -63,7 +63,9 @@ let
     sshKeyFile = "/run/credentials/nixda.service/worker-key";
     ssh = "${config.programs.ssh.package}/bin/ssh";
     workerUser = "nixda";
-    limits.maxWorkers = cfg.limits.maxWorkers;
+    limits = {
+      inherit (cfg.limits) maxWorkers maxVcpus maxInstanceHoursPerDay;
+    };
     providers = lib.optionalAttrs (cfg.providers.static.hosts != [ ]) {
       static.hosts = cfg.providers.static.hosts;
     };
@@ -151,10 +153,28 @@ in
         }
       );
     };
-    limits.maxWorkers = mkOption {
-      type = types.ints.unsigned;
-      default = 0;
-      description = "The maximum of workers of all pools (0: only the limits of the pools).";
+    limits = {
+      maxWorkers = mkOption {
+        type = types.ints.unsigned;
+        default = 0;
+        description = "The maximum of workers of all pools (0: only the limits of the pools).";
+      };
+      maxVcpus = mkOption {
+        type = types.ints.unsigned;
+        default = 0;
+        description = ''
+          The maximum of vCPUs of all cloud workers (0: no limit). A launch counts with the largest instance type of
+          its pool (plans/09 §2.4).
+        '';
+      };
+      maxInstanceHoursPerDay = mkOption {
+        type = types.numbers.nonnegative;
+        default = 0;
+        description = ''
+          The maximum of instance hours of the cloud workers in one day (UTC; 0: no limit). At the limit, no new
+          workers start; the waiting builds get a message.
+        '';
+      };
     };
     hook = {
       maxAttempts = mkOption {

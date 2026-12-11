@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -54,6 +55,7 @@ type worker struct {
 	heartbeat time.Time
 	failures  int
 	probing   bool
+	lastProbe time.Time
 }
 
 type lease struct {
@@ -75,6 +77,8 @@ type poolState struct {
 	lastFailure string
 	// permanent is the message of a permanent launch error; empty after a success.
 	permanent string
+	// limited is the reason why a cost guard stops the launches of the pool (empty: no limit).
+	limited string
 }
 
 // Daemon is the state of nixda serve.
@@ -91,6 +95,8 @@ type Daemon struct {
 	leases  map[string]*lease
 	queue   map[string]*entry
 	pools   map[string]*poolState
+	usage   usage
+	usageAt time.Time
 }
 
 // New returns a daemon. now is the clock (time.Now in production).
@@ -207,7 +213,7 @@ func (d *Daemon) Acquire(req api.AcquireRequest) api.AcquireResponse {
 	w := d.freeWorker(pool.Name)
 	if w == nil {
 		d.wake()
-		return api.AcquireResponse{Decision: api.Postpone}
+		return api.AcquireResponse{Decision: api.Postpone, Reason: d.pools[pool.Name].limited}
 	}
 	l := &lease{id: newID("l-"), worker: w.id, drv: req.DrvPath, expires: now.Add(d.cfg.Intervals.LeaseTimeout.D())}
 	d.leases[l.id] = l
@@ -366,6 +372,7 @@ func (d *Daemon) plan() []action {
 	defer d.mu.Unlock()
 	now := d.now()
 	var acts []action
+	d.account(now)
 	for id, l := range d.leases {
 		if now.After(l.expires) {
 			d.log.Warn("lease expired", "lease", id, "worker", l.worker, "drv", l.drv)
@@ -414,11 +421,21 @@ func (d *Daemon) plan() []action {
 			acts = append(acts, action{terminate: w})
 		}
 	}
-	total := 0
+	total, vcpus := 0, 0
 	for _, w := range d.workers {
 		if w.state == Booting || w.state == Ready {
 			total++
 		}
+		if w.pool.Provider != "static" && w.state != Lost {
+			if v := config.InstanceVCPUs(w.inst.Type); v > 0 {
+				vcpus += v
+			} else {
+				vcpus += w.pool.MaxVCPUs()
+			}
+		}
+	}
+	for i := range d.cfg.Pools {
+		vcpus += d.pools[d.cfg.Pools[i].Name].launching * d.cfg.Pools[i].MaxVCPUs()
 	}
 	for i := range d.cfg.Pools {
 		p := &d.cfg.Pools[i]
@@ -457,9 +474,19 @@ func (d *Daemon) plan() []action {
 		if max := d.cfg.Limits.MaxWorkers; max > 0 && total+n > max {
 			n = max - total
 		}
+		pl := poolLimit{static: p.Provider == "static", vcpus: p.MaxVCPUs()}
+		ps.limited = ""
 		for range max(n, 0) {
+			if r := d.limit(pl, vcpus); r != "" {
+				if ps.limited == "" {
+					d.log.Warn("cost guard: no new worker", "pool", p.Name, "reason", r)
+				}
+				ps.limited = r
+				break
+			}
 			ps.launching++
 			total++
+			vcpus += pl.vcpus
 			acts = append(acts, action{launch: p})
 		}
 	}
@@ -559,9 +586,20 @@ func (d *Daemon) ProbeBooting(ctx context.Context) {
 	d.probe(ctx, func(w *worker) bool { return w.state == Booting }, true)
 }
 
-// Monitor writes the heartbeat of each ready and draining worker once (plans/08 §4).
+// Monitor writes the heartbeat of the ready and draining workers (plans/08 §4): of a spot worker each time (the loop
+// runs every MonitorSpot), of the other workers every Monitor.
 func (d *Daemon) Monitor(ctx context.Context) {
-	d.probe(ctx, func(w *worker) bool { return w.state == Ready || w.state == Draining }, false)
+	now := d.now()
+	d.probe(ctx, func(w *worker) bool {
+		if w.state != Ready && w.state != Draining {
+			return false
+		}
+		if w.inst.Market != "spot" && now.Sub(w.lastProbe) < d.cfg.Intervals.Monitor.D()-time.Second {
+			return false
+		}
+		w.lastProbe = now
+		return true
+	}, false)
 }
 
 func (d *Daemon) probe(ctx context.Context, sel func(*worker) bool, boot bool) {
@@ -659,9 +697,13 @@ func (d *Daemon) Status() api.Status {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := api.Status{CoordinatorID: d.cfg.CoordinatorID, Workers: []api.WorkerState{}, Queue: []api.QueueEntry{}}
+	if len(d.usage.Hours) > 0 {
+		s.InstanceHours = maps.Clone(d.usage.Hours)
+	}
 	for _, p := range d.cfg.Pools {
 		ps := api.PoolStatus{Name: p.Name, Provider: p.Provider, System: p.System, MaxWorkers: p.MaxWorkers,
-			LastFailure: d.pools[p.Name].lastFailure, Error: d.pools[p.Name].permanent}
+			LastFailure: d.pools[p.Name].lastFailure, Error: d.pools[p.Name].permanent,
+			Limited: d.pools[p.Name].limited}
 		for _, w := range d.workers {
 			if w.pool.Name != p.Name {
 				continue
@@ -699,9 +741,13 @@ func (d *Daemon) Status() api.Status {
 
 // Run runs the loops until ctx ends.
 func (d *Daemon) Run(ctx context.Context) {
+	d.mu.Lock()
+	d.loadUsage()
+	d.mu.Unlock()
 	d.Adopt(ctx)
 	go d.loop(ctx, d.cfg.Intervals.BootProbe.D(), d.ProbeBooting)
-	go d.loop(ctx, d.cfg.Intervals.Monitor.D(), d.Monitor)
+	go d.loop(ctx, min(d.cfg.Intervals.Monitor.D(), d.cfg.Intervals.MonitorSpot.D()), d.Monitor)
+	go d.loop(ctx, d.cfg.Intervals.Reconcile.D(), d.Reconcile)
 	t := time.NewTicker(d.cfg.Intervals.Tick.D())
 	defer t.Stop()
 	for {

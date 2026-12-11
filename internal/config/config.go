@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -61,6 +63,43 @@ type Config struct {
 type Limits struct {
 	// MaxWorkers is the maximum of workers of all pools (0: no limit except the pools).
 	MaxWorkers int `json:"maxWorkers"`
+	// MaxVcpus is the maximum of vCPUs of all cloud workers (0: no limit). A launch counts with the largest instance
+	// type of its pool.
+	MaxVcpus int `json:"maxVcpus,omitempty"`
+	// MaxInstanceHoursPerDay is the maximum of instance hours of the cloud workers in one day (UTC; 0: no limit).
+	// At the limit, the daemon starts no workers; the running workers continue.
+	MaxInstanceHoursPerDay float64 `json:"maxInstanceHoursPerDay,omitempty"`
+}
+
+// InstanceVCPUs returns the vCPUs of an EC2 instance type from its size (m8i.4xlarge: 16), or 0 when the size is
+// not known (for example metal).
+func InstanceVCPUs(t string) int {
+	_, size, ok := strings.Cut(t, ".")
+	if !ok {
+		return 0
+	}
+	switch size {
+	case "medium":
+		return 1
+	case "large":
+		return 2
+	case "xlarge":
+		return 4
+	}
+	n, err := strconv.Atoi(strings.TrimSuffix(size, "xlarge"))
+	if err != nil || !strings.HasSuffix(size, "xlarge") || n < 1 {
+		return 0
+	}
+	return 4 * n
+}
+
+// MaxVCPUs returns the vCPUs of the largest instance type of the pool (0 for a pool without instance types).
+func (p *Pool) MaxVCPUs() int {
+	m := 0
+	for _, t := range p.InstanceTypes {
+		m = max(m, InstanceVCPUs(t))
+	}
+	return m
 }
 
 // Intervals of the loops. The defaults are for production; the tests use shorter ones.
@@ -72,6 +111,11 @@ type Intervals struct {
 	QueueStale      Duration `json:"queueStale"`      // default 15s: an older entry no longer blocks newer ones
 	QueueExpire     Duration `json:"queueExpire"`     // default 60s
 	MonitorFailures int      `json:"monitorFailures"` // default 3
+	// MonitorSpot is the interval of the heartbeat of spot workers (default 10s; S-5: the notice comes about 2
+	// minutes before the stop).
+	MonitorSpot Duration `json:"monitorSpot"`
+	// Reconcile is the interval of the comparison with the cloud (default 1m).
+	Reconcile Duration `json:"reconcile"`
 }
 
 // Providers has the configuration of each provider.
@@ -171,6 +215,8 @@ func (c *Config) Defaults() {
 	def(&i.QueueStale, Duration(15*time.Second))
 	def(&i.QueueExpire, Duration(60*time.Second))
 	def(&i.MonitorFailures, 3)
+	def(&i.MonitorSpot, Duration(10*time.Second))
+	def(&i.Reconcile, Duration(time.Minute))
 	for k := range c.Pools {
 		p := &c.Pools[k]
 		def(&p.MaxJobs, 1)
@@ -271,6 +317,13 @@ func (c *Config) checkAWSPool(p *Pool) []error {
 	}
 	if p.VolumeSize < 8 {
 		bad("volumeSize must be at least 8 GiB")
+	}
+	if c.Limits.MaxVcpus > 0 {
+		for _, t := range p.InstanceTypes {
+			if InstanceVCPUs(t) == 0 {
+				bad("limits.maxVcpus: the vCPUs of %s are not known", t)
+			}
+		}
 	}
 	return errs
 }
