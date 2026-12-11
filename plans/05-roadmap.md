@@ -22,6 +22,10 @@ S-2 done 2026-12-11 (`plans/spikes/s2-image.md`): the prepared image works; uplo
 S-3 done 2026-12-11 (`plans/spikes/s3-install.md`): option B (official NixOS AMI, `nix copy`, switch) 52 s, option
 C (nixos-anywhere on Debian) 111 s from the request to SSH on the new system. ADR-0008 (option A) stays.
 
+S-5 done 2026-12-11 (`plans/spikes/s5-spot-interruption.md`): with FIS, the interruption notice is in the metadata
+service about 118 s before a normal shutdown of the OS; a Nix client connected to the worker gets an error at once.
+All spikes of Phase 0 are done.
+
 The spikes on AWS: Each spike is throwaway code in `spikes/<name>/` (a separate Go module or a Nix file), and a
 result in `plans/spikes/<name>.md`. The spikes on AWS cost money: the operator runs them, or permits them with a
 budget (an action of the user).
@@ -32,7 +36,7 @@ budget (an action of the user).
 | S-2 (done) | The prepared image (04 option A): build, upload with the EBS direct API, register. The time from `RunInstances` to SSH ready. | yes |
 | S-3 (done) | nixos-anywhere (04 option C) on a Debian image, and option B. The time to ready. | yes |
 | S-4 (done) | The build hook protocol of the pinned Nix: a hook in Go that answers `postpone` and `accept`. Remote store mode as a user that is not trusted. Remote builder mode: does `BuildDerivation` reach the hook (02 §3.3)? | no (VM test) |
-| S-5 | A spot interruption with AWS FIS: the notice in the metadata service, the time until the stop, what the client sees. | yes |
+| S-5 (done) | A spot interruption with AWS FIS: the notice in the metadata service, the time until the stop, what the client sees. | yes |
 
 S-4 runs first: it needs no AWS account. S-1 decides if the concept works on AWS.
 

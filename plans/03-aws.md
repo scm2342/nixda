@@ -75,6 +75,9 @@ takes about 5 s, and the request to an active `sshd` takes 33 to 35 s. Both targ
   writes it to a file. The worker monitor of the coordinator reads this file every 10 seconds through the SSH
   connection that it keeps open. Then the worker goes to `draining`, and its builds move (02 §3.2). An EventBridge rule
   with an SQS queue is an alternative without the worker. It needs more AWS resources, so it is not the default.
+  S-5 (`plans/spikes/s5-spot-interruption.md`): with FIS, the notice is in the metadata service about 118 s before
+  the stop; the stop is a normal shutdown of the OS. A Nix client that is connected directly to the worker gets an
+  error at once, so the coordinator must catch the lost worker (02 §3.2).
 - **Rebalance recommendation**: AWS can tell earlier that the risk of an interruption is high. nixda then sets the
   worker to `draining` (no new builds; running builds continue).
 - **Price**: nixda sets no maximum price. The spot price cannot be more than the on-demand price.

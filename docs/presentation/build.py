@@ -526,9 +526,9 @@ add_text(s, MARGIN, BODY_TOP, I(6.2), I(5.4), [
     "!Spot",
     "Default market spot. Fallback types c8i, r8i, then the next zone, then wait.",
     "On-demand fallback: an option, default off (question 7).",
-    "Spike S-1: nested virtualization works on spot; a VM test is about 1.4× slower than local KVM.",
-    "Spike S-2: the prepared AMI boots in about 35 s from the request to SSH.",
-    "Spike S-3: NixOS AMI + switch 52 s, nixos-anywhere 111 s.",
+    "!Spikes",
+    "S-1: nested KVM works on spot; VM test 1.4× slower. S-5: spot notice 2 min before the stop.",
+    "To SSH: own AMI 35 s (S-2), NixOS AMI + switch 52 s, nixos-anywhere 111 s (S-3).",
 ], size=16)
 table(s, I(7.0), BODY_TOP, I(5.7), ["RunInstances", "Value"], [
     ["CpuOptions", "NestedVirtualization = enabled"],
@@ -660,8 +660,8 @@ table(s, MARGIN, BODY_TOP, W - 2 * MARGIN, ["ADR", "Decision", "Status"], [
 
 # 20 Roadmap
 s = new_slide("Roadmap", "plan 05")
-phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, spikes S-4, S-1, S-2, S-3 done. AWS account ready; "
-           "spike S-5 next.", TEAL_LIGHT, TEAL),
+phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spikes (S-1 to S-5) done. AWS account "
+           "ready.", TEAL_LIGHT, TEAL),
           ("Phase 1 – 0.1", "The core without a cloud", "Done: nixda serve, build-hook (proxy, replay), worker, "
            "status; provider static; NixOS modules; VM tests basic, worker-lost, dead-man.", SAND_LIGHT, AMBER),
           ("Phase 2 – 0.2", "AWS on demand", "Provider aws, worker image, upload, start from 0, idle timeout, "
@@ -679,19 +679,20 @@ s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
     "Concept: plans 01 to 08, ADR-0001 to ADR-0010, ideas 0001 to 0006",
-    "Questions 1 to 11 decided; spikes S-4, S-1, S-2, S-3 done",
+    "Questions 1 to 11 decided; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
     "!Not done",
-    "AWS: only spikes S-1 (nested KVM on spot), S-2 (own AMI: 35 s), S-3 (B: 52 s, C: 111 s)",
+    "AWS: only the spikes (nested KVM on spot; own AMI 35 s; spot notice 2 min before the stop)",
     "No metrics yet",
 ], size=16)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
-    "AWS spikes (account eu-central-1 with SCPs and budget stop: ready):",
-    (1, "S-5: spot interruption with AWS FIS"),
-    "Phase 2: provider aws, worker image, cost guards",
+    "Phase 2 (AWS on demand):",
+    (1, "provider aws: CreateFleet spot, prepared AMI (35 s to SSH)"),
+    (1, "worker image + upload (EBS direct API), boot data"),
+    (1, "spot notice → draining, cost guards; end-to-end test with FIS"),
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",
     "The internal hook protocol of Nix changes → pinned Nix, VM tests",
