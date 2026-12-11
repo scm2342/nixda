@@ -5,7 +5,11 @@
 pkgs.testers.runNixOSTest {
   name = "nixda-e2e-${if sleep == 0 then "quick" else "long"}";
   nodes.server = {
-    services.nginx.enable = true;
+    # Without a virtual host, nginx does not listen.
+    services.nginx = {
+      enable = true;
+      virtualHosts.server.locations."/".return = "200 nixda";
+    };
     networking.firewall.allowedTCPPorts = [ 80 ];
   };
   nodes.client =
@@ -16,8 +20,8 @@ pkgs.testers.runNixOSTest {
   testScript = ''
     start_all()
     server.wait_for_unit("nginx.service")
-    server.wait_for_open_port(80)
-    client.wait_until_succeeds("curl -sf http://server/")
+    server.wait_for_open_port(80, timeout=120)
+    client.wait_until_succeeds("curl -sf http://server/", timeout=120)
   ''
   + pkgs.lib.optionalString (sleep > 0) ''
     client.succeed("sleep ${toString sleep}")

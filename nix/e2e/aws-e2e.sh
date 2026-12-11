@@ -127,6 +127,9 @@ delete_fis_templates() {
 }
 
 cleanup() {
+  if vm_running; then
+    adm journalctl -u nixda --no-pager > "$state/nixda.journal" 2> /dev/null || true
+  fi
   stop_vm
   terminate_workers
   delete_fis_templates
