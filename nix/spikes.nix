@@ -12,6 +12,14 @@
         vendorHash = null;
         env.CGO_ENABLED = 0;
       };
+      s3c = inputs.nixpkgs.lib.nixosSystem {
+        inherit (pkgs.stdenv.hostPlatform) system;
+        modules = [
+          "${pkgs.disko.src}/module.nix"
+          ../spikes/s3-install/system.nix
+          ../spikes/s3-install/disko.nix
+        ];
+      };
     in
     {
       legacyPackages.spikes = {
@@ -35,6 +43,14 @@
               { ec2.efi = pkgs.lib.mkForce false; }
             ];
           }).config.system.build.amazonImage;
+        # S-3: option B (official NixOS AMI, legacy BIOS, then switch) and option C (nixos-anywhere on Debian).
+        s3-system-b =
+          (inputs.nixpkgs.lib.nixosSystem {
+            inherit (pkgs.stdenv.hostPlatform) system;
+            modules = [ ../spikes/s3-install/system.nix ];
+          }).config.system.build.toplevel;
+        s3-system-c = s3c.config.system.build.toplevel;
+        s3-disko-c = s3c.config.system.build.diskoScript;
         # S-2: boot the image locally with UEFI (OVMF) and an NVMe disk, as on Nitro; $out/serial.log is ttyS0.
         s2-boot =
           pkgs.runCommand "s2-boot"
