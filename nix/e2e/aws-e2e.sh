@@ -7,6 +7,11 @@
 #   aws-e2e cleanup   stop the VM; terminate the workers; delete the security groups, the FIS templates and the
 #                     launch templates of the test (not the AMIs: they stay for the next run)
 #   aws-e2e ssh ...   a root shell in the running VM (for example: aws-e2e ssh nixda status)
+#   aws-e2e ec2-plan  the exit test with an EC2 coordinator (plans/09 §3.3): print the commands of the operator for
+#                     the OpenTofu example (an administrator role applies it)
+#   aws-e2e ec2-run   the test with the EC2 coordinator of the example: copy the system, switch, steps 4 to 7.
+#                     It costs money. Only with the agreement of the user. Then the operator runs tofu destroy.
+#   aws-e2e ec2-ssh ... a root shell on the EC2 coordinator
 # Profiles: nixda-coordinator (the daemon, the upload; the permission set NixdaCoordinator), nixda (the security
 # group, FIS, the cleanup of the launch templates; NixdaSpikes). Set NIXDA_E2E_USER to check the user of both.
 # State: .state/aws-e2e (ignored by git). The directory vm/ is shared with the VM (/mnt/e2e).
@@ -20,17 +25,26 @@ port=${NIXDA_E2E_PORT:-2222}
 export AWS_REGION=eu-central-1 AWS_PAGER=""
 e2e=$root#legacyPackages.x86_64-linux.e2e
 fis_role=nixda-fis-spike-ec2
+# The official NixOS AMI for the EC2 coordinator (S-3 option B; legacy BIOS).
+ec2_ami=ami-0f6fd54ad89f65c5d # nixos/26.05.15642.64ac961a07ff-x86_64-linux
 
 now() { date -u +%T; }
 log() { echo "[$(now)] $*" | tee -a "$state/run.log"; }
 die() { log "FAIL: $*"; exit 1; }
 ec2c() { aws --profile nixda-coordinator ec2 "$@"; }
 ec2s() { aws --profile nixda ec2 "$@"; }
-ssh_base=(-F /dev/null -p "$port" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
-  -o LogLevel=ERROR -o ConnectTimeout=3)
-adm() { ssh "${ssh_base[@]}" -i "$state/admin_ed25519" root@127.0.0.1 "$@"; }
-export NIX_SSHOPTS="${ssh_base[*]} -i $state/client_ed25519"
-store=ssh-ng://nixda@127.0.0.1
+# The coordinator: the local VM (port forwarding), or the EC2 instance (use_host).
+host=127.0.0.1
+ssh_base=()
+use_host() {
+  host=$1 port=$2
+  ssh_base=(-F /dev/null -p "$port" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+    -o LogLevel=ERROR -o ConnectTimeout=5)
+  export NIX_SSHOPTS="${ssh_base[*]} -i $state/client_ed25519"
+  store=ssh-ng://nixda@$host
+}
+use_host 127.0.0.1 "$port"
+adm() { ssh "${ssh_base[@]}" -i "$state/admin_ed25519" "root@$host" "$@"; }
 coord_filter="Name=tag:nixda:coordinator,Values=$coord"
 e2e_filter="Name=tag:nixda:coordinator,Values=$e2etag"
 live="Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down"
@@ -60,6 +74,8 @@ prepare() {
   nix key convert-secret-to-public < "$vm/signing.key" > "$state/signing.pub"
   nix build -o "$state/coordinator-vm" "$e2e.coordinator-vm"
   nix build -o "$state/coordinator-config" "$e2e.coordinator-config"
+  nix build -o "$state/coordinator-ec2" "$e2e.coordinator-ec2"
+  nix build -o "$state/coordinator-ec2-config" "$e2e.coordinator-ec2-config"
   nix build -o "$state/worker-image" "$root#worker-image-aws"
   nix build -o "$state/nixda" "$root#nixda"
   # Only the evaluation: the builds run on the workers.
@@ -127,9 +143,11 @@ delete_fis_templates() {
 }
 
 cleanup() {
-  if vm_running; then
+  if vm_running || [ "$host" != 127.0.0.1 ]; then
     adm journalctl -u nixda --no-pager > "$state/nixda.journal" 2> /dev/null || true
   fi
+  # The EC2 coordinator stays (tofu destroy); its daemon stops, so that it starts no worker.
+  if [ "$host" != 127.0.0.1 ]; then adm systemctl stop nixda 2> /dev/null || true; fi
   stop_vm
   terminate_workers
   delete_fis_templates
@@ -213,7 +231,12 @@ run() {
   start_vm
   no_workers || die "workers at the start"
   log "coordinator ready (0 workers)"
+  exercise
+}
 
+# The steps 4 to 7 of 09 §3 on the coordinator of use_host.
+exercise() {
+  local t0
   # 4. The first build: a worker starts on demand; the result is signed on the coordinator.
   local out
   t0=$SECONDS
@@ -269,6 +292,86 @@ run() {
   log "PASS"
 }
 
+# The coordinator of the OpenTofu example (09 §3.3): the instance with the tag Name, the subnets of the example, the
+# security group of the workers.
+ec2_discover() {
+  local filter="Name=tag:nixda:infra,Values=$coord"
+  ec2_ip=$(ec2s describe-instances --filters "$filter" "Name=tag:Name,Values=nixda-$coord-coordinator" \
+    Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
+  [ "$ec2_ip" != None ] || die "no running coordinator instance (tag nixda:infra=$coord): aws-e2e ec2-plan"
+  ec2_subnets=$(ec2s describe-subnets --filters "$filter" --query 'Subnets[].SubnetId' --output json)
+  ec2_sg=$(ec2s describe-security-groups --filters "$filter" "Name=group-name,Values=nixda-$coord-worker" \
+    --query 'SecurityGroups[0].GroupId' --output text)
+  [ "$ec2_sg" != None ] || die "no security group nixda-$coord-worker"
+}
+
+ec2_plan() {
+  [ -f "$state/admin_ed25519.pub" ] || prepare
+  local myip
+  myip=$(curl -sf https://checkip.amazonaws.com)
+  cat << EOT
+# The operator, with an administrator role (question 17). Profile: nixda-admin. In the devshell (tofu).
+mkdir -p $state/tofu && cp $root/examples/aws/*.tf $root/examples/aws/*.tftpl $state/tofu/
+cd $state/tofu
+export AWS_PROFILE=nixda-admin
+tofu init
+tofu apply -var coordinator_id=$coord -var coordinator_ami=$ec2_ami \
+  -var coordinator_ssh_key="\$(cat $state/admin_ed25519.pub)" \
+  -var 'client_cidrs=["$myip/32"]'
+# After the test (aws-e2e ec2-run):
+tofu destroy -var coordinator_id=$coord -var coordinator_ami=$ec2_ami \
+  -var coordinator_ssh_key="\$(cat $state/admin_ed25519.pub)" \
+  -var 'client_cidrs=["$myip/32"]'
+EOT
+}
+
+ec2_run() {
+  [ -f "$state/coordinator-ec2-config" ] || prepare
+  preflight
+  : > "$state/run.log"
+  local run_id t0 sys
+  run_id=$(date -u +%Y%m%dT%H%M%S)
+  log "run $run_id (EC2 coordinator)"
+  ec2_discover
+  use_host "$ec2_ip" 22
+  log "coordinator $ec2_ip, subnets $(jq -c . <<< "$ec2_subnets"), workers $ec2_sg"
+  trap 'log "exit: cleanup"; cleanup 2>&1 | tee -a "$state/run.log"' EXIT
+  jq -n --arg key "$(cat "$vm/worker_ed25519.pub")" --arg sg "$ec2_sg" --argjson subnets "$ec2_subnets" \
+    '{sshPublicKey: $key, providers: {aws: {subnetIds: $subnets, securityGroupIds: [$sg]}}}' > "$vm/runtime.json"
+  jq -s '.[0] * .[1]' "$state/coordinator-ec2-config" "$vm/runtime.json" > "$state/host-config.json"
+  "$state/nixda/bin/nixda" config check --config "$state/host-config.json"
+
+  # 0. The image: already uploaded for the coordinator ID (idempotent).
+  AWS_PROFILE=nixda-coordinator "$state/nixda/bin/nixda" aws upload-image --config "$state/host-config.json" \
+    --label worker "$(readlink -f "$state/worker-image")" 2>&1 | tee -a "$state/run.log"
+
+  # 1. The system of the coordinator (S-3 option B): the values of the run, nix copy, switch.
+  wait_for 300 "SSH to the coordinator" adm true
+  t0=$SECONDS
+  # shellcheck disable=SC2029 # the paths expand on this host
+  tar -C "$vm" -c worker_ed25519 signing.key client_ed25519.pub admin_ed25519.pub runtime.json |
+    adm "install -d -m 0700 /var/lib/nixda-e2e && tar -C /var/lib/nixda-e2e -x"
+  sys=$(readlink -f "$state/coordinator-ec2")
+  NIX_SSHOPTS="${ssh_base[*]} -i $state/admin_ed25519" nix copy --substitute-on-destination \
+    --to "ssh-ng://root@$host" "$sys"
+  # shellcheck disable=SC2029
+  adm "nix-env -p /nix/var/nix/profiles/system --set $sys && $sys/bin/switch-to-configuration switch" 2>&1 |
+    tail -5 | tee -a "$state/run.log" || true
+  wait_for 120 "SSH after the switch" adm true
+  # shellcheck disable=SC2029
+  [ "$(adm readlink /run/current-system)" = "$sys" ] || die "the switch failed"
+  wait_for 120 "nixda.service" adm systemctl is-active --quiet nixda
+  wait_for 60 "the daemon" adm nixda status > /dev/null
+  log "coordinator ready after $((SECONDS - t0)) s"
+  # The results of an earlier run are in the store of the instance: delete them, so that the workers build again.
+  # shellcheck disable=SC2046,SC2029
+  adm nix-store --delete $(nix eval --raw "$e2e.quick.outPath") $(nix eval --raw "$e2e.long.outPath") \
+    > /dev/null 2>&1 || true
+  no_workers || die "workers at the start"
+  exercise
+  log "the coordinator instance stays: tofu destroy (aws-e2e ec2-plan)"
+}
+
 # start_vm: a new disk for each run, so that the builds of the tests are not in the store of the coordinator.
 # LD_LIBRARY_PATH of the host shell can hold libraries of another glibc (QEMU then fails).
 start_vm() {
@@ -305,5 +408,8 @@ run) run ;;
 check) check ;;
 cleanup) cleanup ;;
 ssh) shift; adm "$@" ;;
-*) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+ec2-plan) ec2_plan ;;
+ec2-run) ec2_run ;;
+ec2-ssh) shift; ec2_discover; use_host "$ec2_ip" 22; adm "$@" ;;
+*) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

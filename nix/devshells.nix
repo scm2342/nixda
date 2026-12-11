@@ -14,6 +14,7 @@
           (govulncheck.override { buildGoLatestModule = buildGoModule.override { go = go_1_27; }; })
           awscli2
           nixos-anywhere
+          opentofu
         ];
         # Go caches in the project (.cache/, ignored by git). Thus, Go also operates in a sandbox (for example,
         # nono) that does not permit writes to ~/.cache or reads from /tmp.

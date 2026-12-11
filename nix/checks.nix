@@ -153,6 +153,10 @@
                 self.nixosConfigurations.dev-coordinator.config.environment.etc."nixda/config.json".source
               } rt.json > config.json
               ${config.packages.nixda}/bin/nixda config check --config config.json
+              jq -s '.[0] * .[1]' ${
+                self.nixosConfigurations.ec2-coordinator.config.environment.etc."nixda/config.json".source
+              } rt.json > config-ec2.json
+              ${config.packages.nixda}/bin/nixda config check --config config-ec2.json
               touch $out
             '';
         gofmt = goCheck "gofmt" [ ] ''

@@ -56,6 +56,12 @@ variable "coordinator_ami" {
   description = "A NixOS AMI for the coordinator. Empty: no coordinator instance (it runs elsewhere)."
 }
 
+variable "coordinator_ssh_key" {
+  type        = string
+  default     = ""
+  description = "A public SSH key for root on the coordinator instance (an EC2 key pair). Empty: no key pair."
+}
+
 variable "coordinator_instance_type" {
   type    = string
   default = "m8i.large"
@@ -192,10 +198,17 @@ resource "aws_iam_instance_profile" "coordinator" {
   role = aws_iam_role.coordinator.name
 }
 
+resource "aws_key_pair" "coordinator" {
+  count      = var.coordinator_ssh_key == "" ? 0 : 1
+  key_name   = "nixda-${var.coordinator_id}-coordinator"
+  public_key = var.coordinator_ssh_key
+}
+
 resource "aws_instance" "coordinator" {
   count                  = var.coordinator_ami == "" ? 0 : 1
   ami                    = var.coordinator_ami
   instance_type          = var.coordinator_instance_type
+  key_name               = one(aws_key_pair.coordinator[*].key_name)
   subnet_id              = aws_subnet.public[0].id
   vpc_security_group_ids = [aws_security_group.coordinator.id]
   iam_instance_profile   = aws_iam_instance_profile.coordinator.name
