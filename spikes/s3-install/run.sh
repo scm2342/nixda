@@ -24,7 +24,7 @@ log() { echo "[$(date -u +%T)] $*"; }
 
 cleanup() {
   ids=$(aws ec2 describe-instances --filters "$filter" \
-    Name=instance-state-name,Values=pending,running,stopping,stopped --query 'Reservations[].Instances[].InstanceId' --output text)
+    Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down --query 'Reservations[].Instances[].InstanceId' --output text)
   if [ -n "$ids" ]; then
     # shellcheck disable=SC2086
     aws ec2 terminate-instances --instance-ids $ids --query 'TerminatingInstances[].[InstanceId,CurrentState.Name]' --output text
@@ -103,6 +103,8 @@ aws ec2 create-fleet --type instant \
 id=$(jq -r '.Instances[0].InstanceIds[0] // empty' "$state/fleet-$opt.json")
 [ -n "$id" ] || { jq .Errors "$state/fleet-$opt.json"; exit 1; }
 log "instance $id"
+# On an error: terminate the instance at once (the cleanup deletes the rest).
+trap 'echo "error: terminate $id"; aws ec2 terminate-instances --instance-ids "$id" --output text >/dev/null' ERR
 aws ec2 wait instance-running --instance-ids "$id"
 t1=$(ms)
 ip=$(aws ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
@@ -118,7 +120,7 @@ log "SSH ($user) ready after $(bc <<<"$t2-$t0") s"
 
 if [ "$opt" = b ]; then
   sys=$(readlink "$state/s3-system-b")
-  NIX_SSHOPTS="${ssh_opts[*]}" nix copy --substitute-on-destination --to "ssh-ng://root@$ip" "$sys"
+  NIX_SSHOPTS="${ssh_opts[*]}" nix copy --no-check-sigs --substitute-on-destination --to "ssh-ng://root@$ip" "$sys"
   t3=$(ms)
   log "nix copy done after $(bc <<<"$t3-$t0") s (copy: $(bc <<<"$t3-$t2") s)"
   ssh "${ssh_opts[@]}" "root@$ip" "nix-env -p /nix/var/nix/profiles/system --set $sys && $sys/bin/switch-to-configuration switch" 2>&1 | tail -5 || true
@@ -131,7 +133,9 @@ if [ "$opt" = b ]; then
 else
   sys=$(readlink "$state/s3-system-c") disko=$(readlink "$state/s3-disko-c")
   ssh "${ssh_opts[@]}" "admin@$ip" 'cat /sys/firmware/efi/fw_platform_size 2>/dev/null || echo bios; nproc; free -m | head -2' || true
-  nixos-anywhere -i "$key" --ssh-option StrictHostKeyChecking=no --ssh-option UserKnownHostsFile=/dev/null \
+  # An own HOME: nixos-anywhere (ssh-copy-id) writes to ~/.ssh, and this spike must not use the SSH files of the user.
+  mkdir -p "$state/home"
+  HOME=$state/home timeout 900 nixos-anywhere -i "$key" --ssh-option StrictHostKeyChecking=no --ssh-option UserKnownHostsFile=/dev/null \
     --store-paths "$disko" "$sys" --target-host "admin@$ip" 2>&1 | tee "$state/nixos-anywhere.log" |
     grep -E '^### |Installation finished|error' || true
   t3=$(ms)
