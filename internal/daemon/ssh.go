@@ -1,13 +1,16 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"github.com/scm2342/nixda/internal/api"
 	"github.com/scm2342/nixda/internal/provider"
 )
 
@@ -21,14 +24,15 @@ type SSHProber struct {
 }
 
 // Heartbeat implements Prober.
-func (p SSHProber) Heartbeat(ctx context.Context, inst provider.Instance) error {
+func (p SSHProber) Heartbeat(ctx context.Context, inst provider.Instance) (api.HeartbeatReport, error) {
+	var rep api.HeartbeatReport
 	if inst.HostKey == "" {
-		return fmt.Errorf("worker %s has no host key", inst.ID)
+		return rep, fmt.Errorf("worker %s has no host key", inst.ID)
 	}
 	kh := filepath.Join(p.Dir, "known_hosts-"+sanitize(inst.ID))
 	host := inst.Address
 	if err := os.WriteFile(kh, []byte(host+" "+strings.TrimSpace(inst.HostKey)+"\n"), 0o600); err != nil {
-		return err
+		return rep, err
 	}
 	cmd := exec.CommandContext(ctx, p.SSH,
 		"-i", p.KeyFile,
@@ -41,10 +45,26 @@ func (p SSHProber) Heartbeat(ctx context.Context, inst provider.Instance) error 
 		"-o", "LogLevel=ERROR",
 		p.User+"@"+host,
 		"nixda", "worker", "heartbeat")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("%w: %s", err, trimErr(out))
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return rep, fmt.Errorf("%w: %s", err, trimErr(append(stderr.Bytes(), stdout.Bytes()...)))
 	}
-	return nil
+	return ParseReport(stdout.Bytes())
+}
+
+// ParseReport reads the output of `nixda worker heartbeat`: empty (a worker without spot events, or of Phase 1), or
+// one JSON report.
+func ParseReport(out []byte) (api.HeartbeatReport, error) {
+	var rep api.HeartbeatReport
+	out = bytes.TrimSpace(out)
+	if len(out) == 0 {
+		return rep, nil
+	}
+	if err := json.Unmarshal(out, &rep); err != nil {
+		return rep, fmt.Errorf("heartbeat report: %w", err)
+	}
+	return rep, nil
 }
 
 func sanitize(s string) string {

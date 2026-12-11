@@ -178,10 +178,17 @@ func status(ctx context.Context, args []string) error {
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(tw, "coordinator %s\n\n", s.CoordinatorID)
-	fmt.Fprintln(tw, "POOL\tPROVIDER\tSYSTEM\tWORKERS\tSLOTS FREE/ALL\tWAITING")
+	fmt.Fprintln(tw, "POOL\tPROVIDER\tSYSTEM\tWORKERS\tSLOTS FREE/ALL\tWAITING\tPROBLEM")
 	for _, p := range s.Pools {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%d/%d\t%d\n", p.Name, p.Provider, p.System, p.Workers, p.MaxWorkers,
-			p.FreeSlots, p.Slots, p.Waiting)
+		problem := "-"
+		switch {
+		case p.Error != "":
+			problem = "error: " + p.Error
+		case p.LastFailure != "":
+			problem = "launch failed: " + p.LastFailure
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%d/%d\t%d\t%s\n", p.Name, p.Provider, p.System, p.Workers, p.MaxWorkers,
+			p.FreeSlots, p.Slots, p.Waiting, problem)
 	}
 	fmt.Fprintln(tw)
 	printWorkers(tw, s.Workers)
@@ -195,14 +202,28 @@ func status(ctx context.Context, args []string) error {
 }
 
 func printWorkers(tw *tabwriter.Writer, ws []api.WorkerState) {
-	fmt.Fprintln(tw, "WORKER\tPOOL\tINSTANCE\tADDRESS\tSTATE\tBUILDS\tAGE\tHEARTBEAT")
+	fmt.Fprintln(tw, "WORKER\tPOOL\tINSTANCE\tTYPE\tADDRESS\tSTATE\tBUILDS\tAGE\tHEARTBEAT\tREASON")
 	for _, w := range ws {
 		hb := "-"
 		if !w.Heartbeat.IsZero() {
 			hb = time.Since(w.Heartbeat).Round(time.Second).String() + " ago"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%s\t%s\n", w.ID, w.Pool, w.Instance, w.Address, w.State,
-			len(w.Leases), w.Slots, time.Since(w.Created).Round(time.Second), hb)
+		typ := "-"
+		if w.Type != "" {
+			typ = w.Type
+			if w.Market != "" {
+				typ += " " + w.Market
+			}
+			if w.Zone != "" {
+				typ += " " + w.Zone
+			}
+		}
+		reason := w.Reason
+		if reason == "" {
+			reason = "-"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d/%d\t%s\t%s\t%s\n", w.ID, w.Pool, w.Instance, typ, w.Address,
+			w.State, len(w.Leases), w.Slots, time.Since(w.Created).Round(time.Second), hb, reason)
 	}
 }
 

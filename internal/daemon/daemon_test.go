@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/scm2342/nixda/internal/api"
 	"github.com/scm2342/nixda/internal/config"
 	"github.com/scm2342/nixda/internal/provider"
+	"github.com/scm2342/nixda/internal/sshkey"
 )
 
 type clock struct{ t time.Time }
@@ -39,6 +41,8 @@ type fakeProvider struct {
 	terminated []string
 	failWith   error
 	listed     []provider.Instance
+	specs      []provider.LaunchSpec
+	noHostKey  bool // like a cloud provider: the daemon uses the key of the boot data
 }
 
 func (p *fakeProvider) Launch(_ context.Context, s provider.LaunchSpec) (provider.Instance, error) {
@@ -53,8 +57,12 @@ func (p *fakeProvider) Launch(_ context.Context, s provider.LaunchSpec) (provide
 	p.n++
 	id := fmt.Sprintf("i-%d", p.n)
 	p.launched = append(p.launched, id)
-	return provider.Instance{ID: id, Pool: s.Pool.Name, Address: "10.0.0." + fmt.Sprint(p.n),
-		HostKey: "ssh-ed25519 AAAA" + id}, nil
+	p.specs = append(p.specs, s)
+	hk := "ssh-ed25519 AAAA" + id
+	if p.noHostKey {
+		hk = ""
+	}
+	return provider.Instance{ID: id, Pool: s.Pool.Name, Address: "10.0.0." + fmt.Sprint(p.n), HostKey: hk}, nil
 }
 
 func (p *fakeProvider) Terminate(_ context.Context, id string) error {
@@ -67,17 +75,24 @@ func (p *fakeProvider) Terminate(_ context.Context, id string) error {
 func (p *fakeProvider) List(context.Context) ([]provider.Instance, error) { return p.listed, nil }
 
 type fakeProber struct {
-	mu   sync.Mutex
-	down map[string]bool
+	mu      sync.Mutex
+	down    map[string]bool
+	reports map[string]api.HeartbeatReport
 }
 
-func (p *fakeProber) Heartbeat(_ context.Context, inst provider.Instance) error {
+func (p *fakeProber) Heartbeat(_ context.Context, inst provider.Instance) (api.HeartbeatReport, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.down[inst.ID] {
-		return errors.New("connection refused")
+		return api.HeartbeatReport{}, errors.New("connection refused")
 	}
-	return nil
+	return p.reports[inst.ID], nil
+}
+
+func (p *fakeProber) setReport(id string, r api.HeartbeatReport) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.reports[id] = r
 }
 
 func (p *fakeProber) setDown(id string, down bool) {
@@ -105,7 +120,7 @@ type env struct {
 
 func newEnv(t *testing.T, cfg *config.Config) *env {
 	t.Helper()
-	e := &env{c: newClock(), p: &fakeProvider{capacity: -1}, pr: &fakeProber{down: map[string]bool{}},
+	e := &env{c: newClock(), p: &fakeProvider{capacity: -1}, pr: &fakeProber{down: map[string]bool{}, reports: map[string]api.HeartbeatReport{}},
 		ctx: context.Background()}
 	e.d = New(cfg, map[string]provider.Provider{"fake": e.p}, e.pr, e.c.now, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return e
@@ -539,4 +554,153 @@ func TestRenewLostOverSocket(t *testing.T) {
 func isDial(err error) bool {
 	var he *api.HTTPError
 	return err != nil && !errors.As(err, &he)
+}
+
+func TestBootDataAndHostKey(t *testing.T) {
+	cfg := testConfig()
+	cfg.SSHPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICoordinator nixda"
+	cfg.Pools[0].Cores = 8
+	e := newEnv(t, cfg)
+	e.p.noHostKey = true
+	e.d.Acquire(req(1))
+	e.boot()
+	if len(e.p.specs) != 1 {
+		t.Fatalf("specs %v", e.p.specs)
+	}
+	s := e.p.specs[0]
+	b := s.Boot
+	if b == nil {
+		t.Fatal("no boot data")
+	}
+	if b.WorkerID != s.WorkerID || b.AuthorizedKey != cfg.SSHPublicKey || b.MaxJobs != 2 || b.Cores != 8 ||
+		b.HeartbeatMaxAge.D() != 15*time.Minute {
+		t.Fatalf("boot data %+v", b)
+	}
+	if want := e.c.now().Add(13 * time.Hour); !b.HardDeadline.Equal(want) {
+		t.Fatalf("hard deadline %s, want %s (max lifetime + 1 h)", b.HardDeadline, want)
+	}
+	pub, err := sshkey.PublicOf([]byte(b.HostKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(s.HostKey, pub) {
+		t.Fatalf("spec host key %q does not match the private key (%q)", s.HostKey, pub)
+	}
+	// The daemon uses the public key of the boot data, because the provider returned none.
+	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
+	if r.Worker.HostKey != s.HostKey {
+		t.Fatalf("worker host key %q, want %q", r.Worker.HostKey, s.HostKey)
+	}
+}
+
+func TestNoBootDataWithoutPublicKey(t *testing.T) {
+	e := newEnv(t, testConfig()) // the static case: no sshPublicKey
+	e.d.Acquire(req(1))
+	e.d.Tick(e.ctx)
+	if len(e.p.specs) != 1 || e.p.specs[0].Boot != nil {
+		t.Fatalf("specs %+v", e.p.specs)
+	}
+}
+
+func TestPermanentLaunchError(t *testing.T) {
+	e := newEnv(t, testConfig())
+	e.p.failWith = fmt.Errorf("%w: UnauthorizedOperation", provider.ErrPermanent)
+	e.d.Acquire(req(1))
+	e.d.Tick(e.ctx)
+	ps := e.d.Status().Pools[0]
+	if !strings.Contains(ps.Error, "UnauthorizedOperation") {
+		t.Fatalf("pool status %+v", ps)
+	}
+	e.p.failWith = nil
+	e.c.add(10 * time.Minute) // a normal back-off would be over
+	e.d.Acquire(req(1))
+	e.d.Tick(e.ctx)
+	if len(e.p.launched) != 0 {
+		t.Fatal("launched during the pause after a permanent error")
+	}
+	e.c.add(6 * time.Minute)
+	e.d.Acquire(req(1))
+	e.d.Tick(e.ctx)
+	if len(e.p.launched) != 1 {
+		t.Fatalf("launched %v after the pause", e.p.launched)
+	}
+	if ps := e.d.Status().Pools[0]; ps.Error != "" || ps.LastFailure != "" {
+		t.Fatalf("the error stays after a success: %+v", ps)
+	}
+}
+
+func TestSpotNoticeDrains(t *testing.T) {
+	e := newEnv(t, testConfig())
+	e.d.Acquire(req(1))
+	e.boot()
+	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
+	stop := e.c.now().Add(2 * time.Minute)
+	e.pr.setReport("i-1", api.HeartbeatReport{InstanceAction: &api.SpotAction{Action: "terminate", Time: stop}})
+	e.d.Monitor(e.ctx)
+	w := e.d.Status().Workers[0]
+	if w.State != string(Draining) || !strings.Contains(w.Reason, "spot interruption notice") {
+		t.Fatalf("worker %+v", w)
+	}
+	// No new builds on it; the running build continues (its lease renews) until the worker goes away.
+	mustDecision(t, e.d.Acquire(req(2)), api.Postpone)
+	if err := e.d.Renew(r.LeaseID); err != nil {
+		t.Fatalf("renew: %v", err)
+	}
+	// The build fails when the worker stops: retry, and a new worker starts for the moved build.
+	if v := e.d.Release(e.ctx, r.LeaseID, api.Failure); v.Verdict != api.Retry {
+		t.Fatalf("verdict %+v", v)
+	}
+	e.d.Tick(e.ctx)
+	if len(e.p.terminated) != 1 || len(e.p.launched) != 2 {
+		t.Fatalf("launched %v, terminated %v", e.p.launched, e.p.terminated)
+	}
+}
+
+func TestSpotNoticeAtReleaseGivesRetry(t *testing.T) {
+	e := newEnv(t, testConfig())
+	e.d.Acquire(req(1))
+	e.boot()
+	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
+	// The notice comes between two heartbeats; the check after the failure sees it.
+	e.pr.setReport("i-1", api.HeartbeatReport{InstanceAction: &api.SpotAction{Action: "terminate",
+		Time: e.c.now().Add(time.Minute)}})
+	if v := e.d.Release(e.ctx, r.LeaseID, api.Failure); v.Verdict != api.Retry {
+		t.Fatalf("verdict %+v, want retry", v)
+	}
+	if s := e.states(); s["draining"] != 1 {
+		t.Fatalf("states %v, want the worker in draining", s)
+	}
+}
+
+func TestRebalanceDrains(t *testing.T) {
+	e := newEnv(t, testConfig())
+	e.d.Acquire(req(1))
+	e.boot()
+	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
+	now := e.c.now()
+	e.pr.setReport("i-1", api.HeartbeatReport{Rebalance: &now})
+	e.d.Monitor(e.ctx)
+	if w := e.d.Status().Workers[0]; w.State != string(Draining) || w.Reason != "spot rebalance recommendation" {
+		t.Fatalf("worker %+v", w)
+	}
+	// A failure on a draining worker gives retry (plans/08 §3): the build moves to a worker without the risk.
+	if v := e.d.Release(e.ctx, r.LeaseID, api.Failure); v.Verdict != api.Retry {
+		t.Fatalf("verdict %+v", v)
+	}
+}
+
+func TestParseReport(t *testing.T) {
+	for in, want := range map[string]bool{"": false, "\n": false,
+		`{"instanceAction":{"action":"terminate","time":"2026-12-11T20:52:45Z"}}`: true} {
+		r, err := ParseReport([]byte(in))
+		if err != nil {
+			t.Fatalf("%q: %v", in, err)
+		}
+		if (r.InstanceAction != nil) != want {
+			t.Fatalf("%q: %+v", in, r)
+		}
+	}
+	if _, err := ParseReport([]byte("not json")); err == nil {
+		t.Fatal("no error for garbage")
+	}
 }

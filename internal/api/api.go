@@ -91,6 +91,10 @@ type PoolStatus struct {
 	Slots      int    `json:"slots"`
 	FreeSlots  int    `json:"freeSlots"`
 	Waiting    int    `json:"waiting"`
+	// LastFailure is the error of the last launch that failed (empty after a success).
+	LastFailure string `json:"lastFailure,omitempty"`
+	// Error is set when the pool cannot launch (a permanent error, plans/09 §2.1).
+	Error string `json:"error,omitempty"`
 }
 
 // WorkerState is the state of one worker.
@@ -100,6 +104,10 @@ type WorkerState struct {
 	Instance  string    `json:"instance"`
 	Address   string    `json:"address"`
 	State     string    `json:"state"`
+	Reason    string    `json:"reason,omitempty"` // the reason of the last change of the state
+	Type      string    `json:"type,omitempty"`
+	Zone      string    `json:"zone,omitempty"`
+	Market    string    `json:"market,omitempty"`
 	Slots     int       `json:"slots"`
 	Leases    []string  `json:"leases"`
 	Created   time.Time `json:"created"`
@@ -117,4 +125,20 @@ type QueueEntry struct {
 // WorkerAction is a request of the operator (nixda workers drain|terminate).
 type WorkerAction struct {
 	Action string `json:"action"`
+}
+
+// HeartbeatReport is the output of `nixda worker heartbeat` (JSON, optional: an empty output is an empty report).
+// A cloud worker reports the spot events of the metadata service (plans/09 §2.2).
+type HeartbeatReport struct {
+	// InstanceAction is the interruption notice of a spot instance (spot/instance-action): the action
+	// (terminate, stop, hibernate) and the time of the stop.
+	InstanceAction *SpotAction `json:"instanceAction,omitempty"`
+	// Rebalance is the time of a rebalance recommendation (events/recommendations/rebalance).
+	Rebalance *time.Time `json:"rebalance,omitempty"`
+}
+
+// SpotAction is an interruption notice.
+type SpotAction struct {
+	Action string    `json:"action"`
+	Time   time.Time `json:"time"`
 }

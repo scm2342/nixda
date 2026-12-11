@@ -218,15 +218,18 @@ The daemon uses a provider through a small Go interface. A sketch:
 
 ```go
 type Provider interface {
-	// Launch starts one VM for the pool. The boot data has the host key and the authorized key (refer to 04 §4).
-	Launch(ctx context.Context, pool PoolSpec, boot BootData) (Instance, error)
-	Terminate(ctx context.Context, id InstanceID) error
+	// Launch starts one VM for the pool. The spec has the boot data (the host key and the authorized key, 04 §4).
+	// Errors: ErrNoCapacity (back-off), ErrPermanent (the pool waits 15 minutes and shows the error).
+	Launch(ctx context.Context, spec LaunchSpec) (Instance, error)
+	Terminate(ctx context.Context, id string) error
 	// List gives all VMs with the tags of this coordinator, also VMs that the daemon does not know.
 	List(ctx context.Context) ([]Instance, error)
-	// Events gives the interruption notices and state changes (on AWS: from the API or from the worker).
-	Events(ctx context.Context) (<-chan Event, error)
 }
 ```
+
+The spot events (interruption notice, rebalance recommendation) do not come from the provider: the worker reads
+them from the metadata service and gives them in the output of the heartbeat (09 §2.2). The daemon makes the host
+key of each new worker (ed25519) and the boot data; a provider gives the boot data to the VM.
 
 A second provider `static` uses a fixed list of hosts that already exist (no start, no stop). The VM tests use it
 (refer to 07), and an operator can use it for own machines.

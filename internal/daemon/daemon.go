@@ -15,9 +15,14 @@ import (
 	"time"
 
 	"github.com/scm2342/nixda/internal/api"
+	"github.com/scm2342/nixda/internal/bootdata"
 	"github.com/scm2342/nixda/internal/config"
 	"github.com/scm2342/nixda/internal/provider"
+	"github.com/scm2342/nixda/internal/sshkey"
 )
+
+// PermanentPause is the pause after a permanent launch error (plans/09 §2.1).
+const PermanentPause = 15 * time.Minute
 
 // State is the state of a worker (plans/02 §5).
 type State string
@@ -31,9 +36,10 @@ const (
 	Lost        State = "lost"
 )
 
-// Prober checks a worker and writes its heartbeat (ssh … nixda worker heartbeat).
+// Prober checks a worker and writes its heartbeat (ssh … nixda worker heartbeat). The report has the spot events
+// of a cloud worker.
 type Prober interface {
-	Heartbeat(ctx context.Context, inst provider.Instance) error
+	Heartbeat(ctx context.Context, inst provider.Instance) (api.HeartbeatReport, error)
 }
 
 type worker struct {
@@ -67,6 +73,8 @@ type poolState struct {
 	nextLaunch  time.Time
 	backoff     time.Duration
 	lastFailure string
+	// permanent is the message of a permanent launch error; empty after a success.
+	permanent string
 }
 
 // Daemon is the state of nixda serve.
@@ -289,10 +297,18 @@ func (d *Daemon) Release(ctx context.Context, id string, outcome api.Outcome) ap
 	d.mu.Unlock()
 
 	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	err := d.prober.Heartbeat(pctx, inst)
+	rep, err := d.prober.Heartbeat(pctx, inst)
 	cancel()
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err == nil && rep.InstanceAction != nil {
+		// The worker stops soon: the failure comes from the interruption, not from the build (plans/02 §3.2).
+		if w := d.workers[l.worker]; w != nil {
+			d.spotEvents(w, rep)
+		}
+		d.wake()
+		return api.ReleaseResponse{Verdict: api.Retry, Reason: "the worker has a spot interruption notice"}
+	}
 	if err != nil {
 		if w := d.workers[l.worker]; w != nil && (w.state == Ready || w.state == Booting) {
 			d.setState(w, Lost, "no answer after a failed build: "+err.Error())
@@ -451,13 +467,47 @@ func (d *Daemon) sortedWorkers() []*worker {
 	return l
 }
 
+// launchSpec makes the request for a new worker: a new host key, and the boot data (plans/04 §4). Without the public
+// key of the coordinator there is no boot data (enough for the static provider).
+func (d *Daemon) launchSpec(p *config.Pool, id string) (provider.LaunchSpec, error) {
+	spec := provider.LaunchSpec{Pool: *p, WorkerID: id}
+	if d.cfg.SSHPublicKey == "" {
+		return spec, nil
+	}
+	key, err := sshkey.Ed25519(id)
+	if err != nil {
+		return spec, err
+	}
+	spec.HostKey = key.Public
+	spec.Boot = &bootdata.Data{Version: bootdata.Version, WorkerID: id, HostKey: string(key.Private),
+		AuthorizedKey: d.cfg.SSHPublicKey, MaxJobs: p.MaxJobs, Cores: p.Cores, HeartbeatMaxAge: p.HeartbeatMaxAge,
+		HardDeadline: d.now().Add(p.MaxLifetime.D() + time.Hour).UTC().Truncate(time.Second)}
+	if err := spec.Boot.Check(); err != nil {
+		return spec, fmt.Errorf("%w: boot data: %v", provider.ErrPermanent, err)
+	}
+	return spec, nil
+}
+
 func (d *Daemon) launch(ctx context.Context, p *config.Pool) {
 	id := newID("w-")
-	inst, err := d.providers[p.Provider].Launch(ctx, provider.LaunchSpec{Pool: *p, WorkerID: id})
+	spec, err := d.launchSpec(p, id)
+	var inst provider.Instance
+	if err == nil {
+		inst, err = d.providers[p.Provider].Launch(ctx, spec)
+	}
+	if err == nil && inst.HostKey == "" {
+		inst.HostKey = spec.HostKey
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	ps := d.pools[p.Name]
 	ps.launching--
+	if err != nil && errors.Is(err, provider.ErrPermanent) {
+		ps.permanent, ps.lastFailure = err.Error(), err.Error()
+		ps.nextLaunch = d.now().Add(PermanentPause)
+		d.log.Error("launch failed; the pool waits", "pool", p.Name, "err", err, "next", PermanentPause)
+		return
+	}
 	if err != nil {
 		if ps.backoff == 0 {
 			ps.backoff = 5 * time.Second
@@ -473,7 +523,7 @@ func (d *Daemon) launch(ctx context.Context, p *config.Pool) {
 		d.log.Log(ctx, lvl, "launch failed", "pool", p.Name, "err", err, "next", ps.backoff)
 		return
 	}
-	ps.backoff, ps.lastFailure = 0, ""
+	ps.backoff, ps.lastFailure, ps.permanent = 0, "", ""
 	d.addWorker(p, inst, id)
 }
 
@@ -522,7 +572,7 @@ func (d *Daemon) probe(ctx context.Context, sel func(*worker) bool, boot bool) {
 		go func() {
 			defer wg.Done()
 			pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			err := d.prober.Heartbeat(pctx, w.inst)
+			rep, err := d.prober.Heartbeat(pctx, w.inst)
 			cancel()
 			d.mu.Lock()
 			defer d.mu.Unlock()
@@ -537,6 +587,7 @@ func (d *Daemon) probe(ctx context.Context, sel func(*worker) bool, boot bool) {
 					d.setState(w, Ready, "answers")
 					d.wake()
 				}
+				d.spotEvents(w, rep)
 				return
 			}
 			if boot {
@@ -551,6 +602,24 @@ func (d *Daemon) probe(ctx context.Context, sel func(*worker) bool, boot bool) {
 		}()
 	}
 	wg.Wait()
+}
+
+// spotEvents handles the spot events of a heartbeat (plans/02 §3.2, plans/03 §4): the worker gets no new builds.
+// Its running builds continue; when the worker goes away, they move (the hook gets "retry"). Locked.
+func (d *Daemon) spotEvents(w *worker, rep api.HeartbeatReport) {
+	if w.state != Ready && w.state != Booting {
+		return
+	}
+	switch {
+	case rep.InstanceAction != nil:
+		d.setState(w, Draining, fmt.Sprintf("spot interruption notice (%s at %s)", rep.InstanceAction.Action,
+			rep.InstanceAction.Time.UTC().Format(time.TimeOnly)))
+	case rep.Rebalance != nil:
+		d.setState(w, Draining, "spot rebalance recommendation")
+	default:
+		return
+	}
+	d.wake()
 }
 
 // WorkerAction is a request of the operator: drain or terminate.
@@ -583,7 +652,8 @@ func (d *Daemon) Status() api.Status {
 	defer d.mu.Unlock()
 	s := api.Status{CoordinatorID: d.cfg.CoordinatorID, Workers: []api.WorkerState{}, Queue: []api.QueueEntry{}}
 	for _, p := range d.cfg.Pools {
-		ps := api.PoolStatus{Name: p.Name, Provider: p.Provider, System: p.System, MaxWorkers: p.MaxWorkers}
+		ps := api.PoolStatus{Name: p.Name, Provider: p.Provider, System: p.System, MaxWorkers: p.MaxWorkers,
+			LastFailure: d.pools[p.Name].lastFailure, Error: d.pools[p.Name].permanent}
 		for _, w := range d.workers {
 			if w.pool.Name != p.Name {
 				continue
@@ -603,7 +673,8 @@ func (d *Daemon) Status() api.Status {
 	}
 	for _, w := range d.sortedWorkers() {
 		ws := api.WorkerState{ID: w.id, Pool: w.pool.Name, Instance: w.inst.ID, Address: w.inst.Address,
-			State: string(w.state), Slots: w.pool.MaxJobs, Created: w.created, LastBusy: w.lastBusy,
+			State: string(w.state), Reason: w.reason, Type: w.inst.Type, Zone: w.inst.Zone, Market: w.inst.Market,
+			Slots: w.pool.MaxJobs, Created: w.created, LastBusy: w.lastBusy,
 			Heartbeat: w.heartbeat, Leases: []string{}}
 		for l := range w.leases {
 			ws.Leases = append(ws.Leases, d.leases[l].drv)

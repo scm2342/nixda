@@ -45,6 +45,8 @@ type Config struct {
 	StateDir      string `json:"stateDir"`
 	// SSHKeyFile is the private key for the connections to the workers.
 	SSHKeyFile string `json:"sshKeyFile"`
+	// SSHPublicKey is the public key of SSHKeyFile. Cloud workers get it in the boot data (plans/04 §4).
+	SSHPublicKey string `json:"sshPublicKey,omitempty"`
 	// SSH is the ssh binary (default "ssh").
 	SSH string `json:"ssh"`
 	// WorkerUser is the user on the workers (default "nixda").
@@ -104,6 +106,10 @@ type Pool struct {
 	IdleTimeout Duration `json:"idleTimeout"` // default 10m
 	MaxLifetime Duration `json:"maxLifetime"` // default 12h
 	BootTimeout Duration `json:"bootTimeout"` // default 5m
+	// Cores is the setting "cores" of nix-daemon on the worker (0: all cores). Only cloud workers (boot data).
+	Cores int `json:"cores,omitempty"`
+	// HeartbeatMaxAge: a cloud worker shuts down without a heartbeat for this time (default 15m; plans/02 §6).
+	HeartbeatMaxAge Duration `json:"heartbeatMaxAge,omitempty"`
 }
 
 // Load reads and checks a configuration file.
@@ -150,6 +156,7 @@ func (c *Config) Defaults() {
 		def(&p.IdleTimeout, Duration(10*time.Minute))
 		def(&p.MaxLifetime, Duration(12*time.Hour))
 		def(&p.BootTimeout, Duration(5*time.Minute))
+		def(&p.HeartbeatMaxAge, Duration(15*time.Minute))
 	}
 }
 
@@ -173,6 +180,9 @@ func (c *Config) Check() error {
 		names[p.Name] = true
 		if p.System == "" {
 			errs = append(errs, fmt.Errorf("pool %s: system is empty", p.Name))
+		}
+		if p.Cores < 0 {
+			errs = append(errs, fmt.Errorf("pool %s: cores must not be negative", p.Name))
 		}
 		if p.MaxWorkers < p.MinWorkers || p.MaxWorkers < 1 {
 			errs = append(errs, fmt.Errorf("pool %s: maxWorkers must be at least 1 and at least minWorkers", p.Name))

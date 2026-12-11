@@ -20,6 +20,10 @@ provider `aws`, the worker image, the cost guards, the metrics and the MCP serve
 
 The MCP server comes early (step b), so that the agent can use it to examine the daemon during steps c to i.
 
+Status: step a done (2026-12-11): `internal/bootdata`, `internal/sshkey` (ed25519 keys in the OpenSSH format
+without a dependency), the provider interface (`LaunchSpec` with boot data, `ErrPermanent`, instance details), the
+heartbeat report with the spot events (02 §8), `nixda status` with the reason, the type and the error of a pool.
+
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
 ### 2.1 The launch
