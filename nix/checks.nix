@@ -1,4 +1,4 @@
-{ self, ... }:
+{ self, inputs, ... }:
 {
   perSystem =
     { pkgs, config, ... }:
@@ -58,6 +58,81 @@
           pkgs.runCommand "worker-aws-eval" { } "echo ${
             builtins.unsafeDiscardStringContext c.system.build.toplevel.drvPath
           } > $out";
+        # The module of the coordinator with a pool of the provider aws: nixda checks the generated config.json.
+        module-aws =
+          let
+            sys = inputs.nixpkgs.lib.nixosSystem {
+              modules = [
+                self.nixosModules.nixda
+                {
+                  nixpkgs.hostPlatform = pkgs.stdenv.hostPlatform.system;
+                  boot.loader.grub.enable = false;
+                  fileSystems."/" = {
+                    device = "none";
+                    fsType = "tmpfs";
+                  };
+                  system.stateVersion = "26.05";
+                  services.nixda = {
+                    enable = true;
+                    coordinatorId = "check";
+                    signingKeyFile = "/run/secrets/signing";
+                    sshKeyFile = "/run/secrets/worker-key";
+                    sshPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF0000000000000000000000000000000000000000000 nixda";
+                    limits = {
+                      maxVcpus = 64;
+                      maxInstanceHoursPerDay = 50;
+                    };
+                    providers.aws = {
+                      region = "eu-central-1";
+                      subnetIds = [ "subnet-a" ];
+                      securityGroupIds = [ "sg-1" ];
+                      connect = "public";
+                      environmentFile = "/run/secrets/aws";
+                    };
+                    pools = [
+                      {
+                        name = "x86-kvm";
+                        provider = "aws";
+                        features = [ "kvm" ];
+                        instanceTypes = [
+                          "m8i.2xlarge"
+                          "c8i.2xlarge"
+                        ];
+                        imageTag = "worker";
+                        maxWorkers = 2;
+                        maxJobs = 4;
+                      }
+                    ];
+                  };
+                }
+              ];
+            };
+            c = sys.config;
+          in
+          assert c.systemd.services.nixda.serviceConfig.EnvironmentFile == "/run/secrets/aws";
+          pkgs.runCommand "module-aws" { } ''
+            ${config.packages.nixda}/bin/nixda config check --config ${
+              c.environment.etc."nixda/config.json".source
+            } > $out
+          '';
+        # The OpenTofu example and the IAM policy of the coordinator (examples/aws/).
+        aws-example =
+          pkgs.runCommand "aws-example"
+            {
+              nativeBuildInputs = [
+                (pkgs.opentofu.withPlugins (p: [ p.hashicorp_aws ]))
+                pkgs.jq
+              ];
+            }
+            ''
+              cp -r ${../examples/aws} aws && chmod -R u+w aws && cd aws
+              export HOME=$TMPDIR TF_IN_AUTOMATION=1
+              tofu init -backend=false -input=false
+              tofu validate
+              sed -e 's/''${region}/eu-central-1/g' -e 's/''${account}/123456789012/g' -e 's/''${coordinator}/c/g' \
+                coordinator-policy.json.tftpl | jq -e '.Statement | length > 10'
+              touch $out
+            '';
         gofmt = goCheck "gofmt" [ ] ''
           bad=$(gofmt -l cmd internal)
           if [ -n "$bad" ]; then echo "not formatted: $bad"; exit 1; fi

@@ -42,6 +42,7 @@ const usage = `nixda – Nix builds on cloud VMs
 Coordinator:
   nixda serve --config FILE              the daemon
   nixda build-hook --config FILE V       the build hook of nix-daemon (nix.conf: build-hook)
+  nixda config check [--config FILE]     check the configuration of nixda serve
   nixda status [--socket PATH] [--json]  pools, workers, waiting builds
   nixda workers list|drain|terminate [ID]
   nixda aws upload-image [--config FILE] [--label L] IMAGE
@@ -83,6 +84,8 @@ func main() {
 		err = workerCmd(ctx, args)
 	case "mcp":
 		err = mcpCmd(ctx, args)
+	case "config":
+		err = configCmd(args)
 	case "aws":
 		err = awsCmd(ctx, args)
 	case "version", "--version":
@@ -205,6 +208,21 @@ func clientFlags(name string, args []string) (*flag.FlagSet, *api.Client, *bool)
 	asJSON := fs.Bool("json", false, "print JSON")
 	_ = fs.Parse(args)
 	return fs, api.NewClient(*socket), asJSON
+}
+
+// configCmd checks the configuration (the check of the NixOS module, nix/checks.nix).
+func configCmd(args []string) error {
+	if len(args) == 0 || args[0] != "check" {
+		return errors.New("usage: nixda config check [--config FILE]")
+	}
+	fs := flag.NewFlagSet("config", flag.ExitOnError)
+	path := fs.String("config", "/etc/nixda/config.json", "the configuration file")
+	_ = fs.Parse(args[1:])
+	if _, err := config.Load(*path); err != nil {
+		return err
+	}
+	fmt.Println("ok")
+	return nil
 }
 
 // awsCmd is the image management of the provider aws (plans/09 §2.3). It uses the credentials of the environment

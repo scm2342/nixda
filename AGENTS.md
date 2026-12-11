@@ -26,6 +26,7 @@ stop) are done. The next step is Phase 2 (AWS). The current plan is `plans/05-ro
 | `ideas/` | Ideas for a later time. |
 | `cmd/nixda/`, `internal/` | The Go code (one binary `nixda`). |
 | `nix/` | Flake modules: devshell, packages, checks, the NixOS modules (`module.nix`, `worker-module.nix`), the VM tests (`tests/`). |
+| `examples/aws/` | The IAM policy of the coordinator and an OpenTofu example (plans/09 §2.6, §2.7). |
 | `docs/` | The presentation (`docs/README.md`): `docs/presentation/build.py` is its source. |
 | `spikes/` | Throwaway code of the spikes (separate Go modules). Not part of nixda. Results: `plans/spikes/`. |
 

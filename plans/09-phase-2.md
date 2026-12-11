@@ -33,6 +33,8 @@ because an upload alone repeats S-2.
 Step f done (2026-12-11): the comparison with the cloud, the cost guards, the heartbeat of spot workers every 10 s,
 the reason of a postpone for the client (§2.4).
 Step g done (2026-12-11): the metrics, the cost estimate, the MCP tools `metrics` and `worker_journal` (§2.5).
+Step h done (2026-12-11): the module options for AWS, `examples/aws/` (the IAM policy, the OpenTofu example), the
+checks `module-aws` and `aws-example`, `nixda config check` (§2.6, §2.7). Next: step i, with the user (§3).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
@@ -160,8 +162,9 @@ Step g done (2026-12-11): the metrics, the cost estimate, the MCP tools `metrics
 
 ### 2.6 IAM
 
-The IAM policy of the coordinator is a file in the repository (`examples/aws/coordinator-policy.json`), from 03 §6
-and the findings of the spikes:
+The IAM policy of the coordinator is a file in the repository (`examples/aws/coordinator-policy.json.tftpl`, a
+template with `${region}`, `${account}` and `${coordinator}`), from 03 §6 and the findings of the spikes. Each
+condition on a tag requires the value of this coordinator (not only the key, as the policy of the spikes):
 
 - `ec2:CreateFleet` on the fleet with `aws:RequestTag`, and on the existing resources (S-1 §3.4); `ec2:RunInstances`
   with the instance types and the tag; `ec2:CreateTags` only at creation.
@@ -174,6 +177,26 @@ and the findings of the spikes:
 - `ec2:Describe*` (instances, images, spot prices, subnets).
 - `iam:CreateServiceLinkedRole` for `spot.amazonaws.com` and `ec2fleet.amazonaws.com` (the first spot launch of an
   account needs it).
+- To verify on AWS (step i): the tags of a launch template version are request tags (`aws:RequestTag`) for the
+  instance and the volume of `RunInstances` in `CreateFleet`; `ebs:StartSnapshot` accepts the condition on
+  `aws:RequestTag`. A pool with an `imageId` of an AMI without the tag `nixda:coordinator` needs a wider statement.
+
+### 2.7 The NixOS module and the OpenTofu example
+
+- `services.nixda`: `sshPublicKey`, `providers.aws` (`region`, `subnetIds`, `securityGroupIds`, `connect`,
+  `environmentFile` for the credentials of a coordinator without an instance profile), the AWS options of a pool
+  (`instanceTypes`, `market`, `imageId`, `imageTag`, `volumeSize`, `cores`), `limits.maxVcpus`,
+  `limits.maxInstanceHoursPerDay`. Assertions: an `aws` pool needs `providers.aws` and `sshPublicKey`, and exactly
+  one of `imageId` and `imageTag`.
+- `nixda serve` refuses unknown fields in `config.json` (a misspelled option in `settings` is an error).
+  `nixda config check` checks a file; the check `module-aws` uses it on the file of the module.
+- `examples/aws/main.tf`: a VPC with one public subnet in each zone (public addresses at the launch, no NAT
+  gateway), the security groups of the coordinator (SSH and port 5000 from `client_cidrs`) and of the workers (SSH
+  only from the coordinator, or from `external_coordinator_cidrs` for a coordinator outside AWS), the IAM role and
+  the instance profile of the coordinator, and an optional coordinator instance (`coordinator_ami`). These resources
+  have the tag `nixda:infra`, not `nixda:coordinator`: the coordinator cannot change them. The output `nixos_module`
+  gives the values for `services.nixda`. The check `aws-example` runs `tofu validate` (the AWS provider of nixpkgs,
+  without network) and checks the policy as JSON.
 
 ## 3. The exit test (level C)
 

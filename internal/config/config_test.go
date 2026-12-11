@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -61,5 +63,15 @@ func TestInstanceVCPUs(t *testing.T) {
 	c.Defaults()
 	if err := c.Check(); err == nil || !strings.Contains(err.Error(), "not known") {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadRefusesUnknownFields(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.json")
+	if err := os.WriteFile(p, []byte(`{"coordinatorId":"c","sshKeyFile":"/k","limits":{"maxVcpu":4}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "maxVcpu") {
+		t.Fatalf("error %v", err)
 	}
 }

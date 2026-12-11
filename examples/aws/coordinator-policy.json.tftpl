@@ -1,0 +1,134 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Read",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeInstances",
+        "ec2:DescribeImages",
+        "ec2:DescribeSnapshots",
+        "ec2:DescribeLaunchTemplates",
+        "ec2:DescribeSpotPriceHistory",
+        "ec2:DescribeSubnets"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "LaunchTemplateOfAPool",
+      "Effect": "Allow",
+      "Action": "ec2:CreateLaunchTemplate",
+      "Resource": "arn:aws:ec2:${region}:${account}:launch-template/*",
+      "Condition": {"StringEquals": {"aws:RequestTag/nixda:coordinator": "${coordinator}"}}
+    },
+    {
+      "Sid": "VersionsOfTheLaunchTemplates",
+      "Effect": "Allow",
+      "Action": ["ec2:CreateLaunchTemplateVersion", "ec2:DeleteLaunchTemplateVersions"],
+      "Resource": "arn:aws:ec2:${region}:${account}:launch-template/*",
+      "Condition": {"StringEquals": {"aws:ResourceTag/nixda:coordinator": "${coordinator}"}}
+    },
+    {
+      "Sid": "TheFleetOfALaunch",
+      "Effect": "Allow",
+      "Action": "ec2:CreateFleet",
+      "Resource": "arn:aws:ec2:${region}:${account}:fleet/*",
+      "Condition": {"StringEquals": {"aws:RequestTag/nixda:coordinator": "${coordinator}"}}
+    },
+    {
+      "Sid": "TheInstancesOfAFleet",
+      "Effect": "Allow",
+      "Action": ["ec2:CreateFleet", "ec2:RunInstances"],
+      "Resource": "arn:aws:ec2:${region}:${account}:instance/*",
+      "Condition": {
+        "StringEquals": {"aws:RequestTag/nixda:coordinator": "${coordinator}"},
+        "StringLike": {"ec2:InstanceType": ["m8i.*", "c8i.*", "r8i.*"]}
+      }
+    },
+    {
+      "Sid": "TheVolumesOfAnInstance",
+      "Effect": "Allow",
+      "Action": ["ec2:CreateFleet", "ec2:RunInstances"],
+      "Resource": "arn:aws:ec2:${region}:${account}:volume/*",
+      "Condition": {"StringEquals": {"aws:RequestTag/nixda:coordinator": "${coordinator}"}}
+    },
+    {
+      "Sid": "TheLaunchTemplatesOfThisCoordinator",
+      "Effect": "Allow",
+      "Action": ["ec2:CreateFleet", "ec2:RunInstances"],
+      "Resource": "arn:aws:ec2:${region}:${account}:launch-template/*",
+      "Condition": {"StringEquals": {"aws:ResourceTag/nixda:coordinator": "${coordinator}"}}
+    },
+    {
+      "Sid": "TheImagesOfThisCoordinator",
+      "Effect": "Allow",
+      "Action": ["ec2:CreateFleet", "ec2:RunInstances"],
+      "Resource": ["arn:aws:ec2:${region}::image/*", "arn:aws:ec2:${region}::snapshot/*"],
+      "Condition": {"StringEquals": {"aws:ResourceTag/nixda:coordinator": "${coordinator}"}}
+    },
+    {
+      "Sid": "TheNetworkOfAnInstance",
+      "Effect": "Allow",
+      "Action": ["ec2:CreateFleet", "ec2:RunInstances"],
+      "Resource": [
+        "arn:aws:ec2:${region}:${account}:subnet/*",
+        "arn:aws:ec2:${region}:${account}:security-group/*",
+        "arn:aws:ec2:${region}:${account}:network-interface/*",
+        "arn:aws:ec2:${region}:${account}:spot-instances-request/*"
+      ]
+    },
+    {
+      "Sid": "TagsOnlyWhenCreated",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:CreateAction": ["CreateFleet", "RunInstances", "CreateLaunchTemplate", "RegisterImage"],
+          "aws:RequestTag/nixda:coordinator": "${coordinator}"
+        }
+      }
+    },
+    {
+      "Sid": "TerminateOnlyTheWorkersOfThisCoordinator",
+      "Effect": "Allow",
+      "Action": "ec2:TerminateInstances",
+      "Resource": "arn:aws:ec2:${region}:${account}:instance/*",
+      "Condition": {"StringEquals": {"aws:ResourceTag/nixda:coordinator": "${coordinator}"}}
+    },
+    {
+      "Sid": "UploadImageStart",
+      "Effect": "Allow",
+      "Action": "ebs:StartSnapshot",
+      "Resource": "arn:aws:ec2:${region}::snapshot/*",
+      "Condition": {"StringEquals": {"aws:RequestTag/nixda:coordinator": "${coordinator}"}}
+    },
+    {
+      "Sid": "UploadImageBlocksAndImagesOfThisCoordinator",
+      "Effect": "Allow",
+      "Action": [
+        "ebs:PutSnapshotBlock",
+        "ebs:CompleteSnapshot",
+        "ec2:RegisterImage",
+        "ec2:DeregisterImage",
+        "ec2:DeleteSnapshot"
+      ],
+      "Resource": ["arn:aws:ec2:${region}::snapshot/*", "arn:aws:ec2:${region}::image/*"],
+      "Condition": {"StringEquals": {"aws:ResourceTag/nixda:coordinator": "${coordinator}"}}
+    },
+    {
+      "Sid": "RegisterImageWithTheTag",
+      "Effect": "Allow",
+      "Action": "ec2:RegisterImage",
+      "Resource": "arn:aws:ec2:${region}::image/*",
+      "Condition": {"StringEquals": {"aws:RequestTag/nixda:coordinator": "${coordinator}"}}
+    },
+    {
+      "Sid": "SpotAndFleetServiceLinkedRoles",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "*",
+      "Condition": {"StringEquals": {"iam:AWSServiceName": ["spot.amazonaws.com", "ec2fleet.amazonaws.com"]}}
+    }
+  ]
+}

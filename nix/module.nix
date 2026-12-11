@@ -15,7 +15,10 @@ let
     options = {
       name = mkOption { type = types.str; };
       provider = mkOption {
-        type = types.enum [ "static" ];
+        type = types.enum [
+          "static"
+          "aws"
+        ];
         default = "static";
       };
       system = mkOption {
@@ -52,6 +55,40 @@ let
         type = types.str;
         default = "5m";
       };
+      cores = mkOption {
+        type = types.ints.unsigned;
+        default = 0;
+        description = "The setting cores of nix-daemon on a cloud worker (0: all cores).";
+      };
+      # Only the provider aws (plans/03 §2, plans/09 §2.1).
+      instanceTypes = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "The instance types; CreateFleet selects one (price-capacity-optimized).";
+      };
+      market = mkOption {
+        type = types.enum [
+          "spot"
+          "on-demand"
+        ];
+        default = "spot";
+      };
+      imageId = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "The AMI of the workers. Or imageTag.";
+      };
+      imageTag = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "worker";
+        description = "The newest AMI of this coordinator with this label (nixda aws upload-image --label).";
+      };
+      volumeSize = mkOption {
+        type = types.ints.positive;
+        default = 200;
+        description = "GiB of the root volume of a worker.";
+      };
     };
   };
 
@@ -61,15 +98,35 @@ let
     stateDir = "/var/lib/nixda";
     # A copy of the key that only the daemon user reads (LoadCredential below).
     sshKeyFile = "/run/credentials/nixda.service/worker-key";
+    sshPublicKey = if cfg.sshPublicKey == null then "" else cfg.sshPublicKey;
     ssh = "${config.programs.ssh.package}/bin/ssh";
     workerUser = "nixda";
     limits = {
       inherit (cfg.limits) maxWorkers maxVcpus maxInstanceHoursPerDay;
     };
-    providers = lib.optionalAttrs (cfg.providers.static.hosts != [ ]) {
-      static.hosts = cfg.providers.static.hosts;
-    };
-    pools = cfg.pools;
+    providers =
+      lib.optionalAttrs (cfg.providers.static.hosts != [ ]) {
+        static.hosts = cfg.providers.static.hosts;
+      }
+      // lib.optionalAttrs (cfg.providers.aws != null) {
+        aws = removeAttrs cfg.providers.aws [ "environmentFile" ];
+      };
+    # Without the options of other providers (for example market for a static pool) and without nulls.
+    pools = map (
+      p:
+      lib.filterAttrs (n: v: v != null) (
+        if p.provider == "aws" then
+          p
+        else
+          removeAttrs p [
+            "instanceTypes"
+            "market"
+            "imageId"
+            "imageTag"
+            "volumeSize"
+          ]
+      )
+    ) cfg.pools;
   } cfg.settings;
 
   hookConfig = {
@@ -133,6 +190,55 @@ in
       type = types.listOf poolType;
       default = [ ];
       description = "The pools. A build goes to the first pool that matches (order: small to large).";
+    };
+    sshPublicKey = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = ''
+        The public key of sshKeyFile. Cloud workers get it in the boot data (plans/04 §4); a pool of the provider aws
+        needs it.
+      '';
+    };
+    providers.aws = mkOption {
+      default = null;
+      description = "The provider aws: EC2 instances (plans/03, plans/09 §2.1).";
+      type = types.nullOr (
+        types.submodule {
+          options = {
+            region = mkOption {
+              type = types.str;
+              example = "eu-central-1";
+            };
+            subnetIds = mkOption {
+              type = types.listOf types.str;
+              description = "The subnets of the workers (one for each availability zone).";
+            };
+            securityGroupIds = mkOption {
+              type = types.listOf types.str;
+              description = "The security groups of the workers (in: SSH from the coordinator).";
+            };
+            connect = mkOption {
+              type = types.enum [
+                "private"
+                "public"
+              ];
+              default = "private";
+              description = ''
+                The address of a worker for the coordinator: private (the coordinator is in the VPC) or public (the
+                coordinator is outside AWS; the subnets must give public addresses).
+              '';
+            };
+            environmentFile = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = ''
+                A file with the credentials for the daemon (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY), when the
+                coordinator has no instance profile. Not in the Nix store. The IAM policy: examples/aws/.
+              '';
+            };
+          };
+        }
+      );
     };
     providers.static.hosts = mkOption {
       default = [ ];
@@ -205,6 +311,16 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = lib.all (p: p.provider != "aws") cfg.pools || (cfg.providers.aws != null && cfg.sshPublicKey != null);
+        message = "services.nixda: a pool of the provider aws needs providers.aws and sshPublicKey.";
+      }
+      {
+        assertion = lib.all (p: p.provider != "aws" || (p.imageId == null) != (p.imageTag == null)) cfg.pools;
+        message = "services.nixda: set exactly one of imageId and imageTag in each pool of the provider aws.";
+      }
+    ];
     environment.systemPackages = [ cfg.package ];
     environment.etc."nixda/config.json".source = json.generate "nixda-config.json" daemonConfig;
     environment.etc."nixda/hook.json".source = json.generate "nixda-hook.json" hookConfig;
@@ -253,6 +369,9 @@ in
       serviceConfig = {
         ExecStart = "${cfg.package}/bin/nixda serve --config /etc/nixda/config.json";
         LoadCredential = [ "worker-key:${cfg.sshKeyFile}" ];
+        EnvironmentFile = lib.mkIf (
+          cfg.providers.aws != null && cfg.providers.aws.environmentFile != null
+        ) cfg.providers.aws.environmentFile;
         User = "nixda-serve";
         Group = "nixda-serve";
         RuntimeDirectory = "nixda";
