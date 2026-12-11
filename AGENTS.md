@@ -22,6 +22,7 @@ virtualization (KVM in the VM, for NixOS VM tests).
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time. |
 | `nix/` | Flake modules (devshell; later packages, the NixOS modules, the worker image, VM tests). |
+| `docs/` | The presentation (`docs/README.md`): `docs/presentation/build.py` is its source. |
 | `spikes/` | Throwaway code of the spikes (separate Go modules). Not part of nixda. Results: `plans/spikes/`. |
 
 ## Writing rules
@@ -79,6 +80,13 @@ virtualization (KVM in the VM, for NixOS VM tests).
 - Nix sees only the files that git tracks. Run `git add` on new files before `check`.
 - The test plan is `plans/07-testing.md`. Tests without a cloud account run in NixOS VM tests.
 - Write the tests that ran into the commit message (`Tested: …`). A bug fix includes a failing test first.
+
+### Presentation
+
+- Edit `docs/presentation/build.py`, then run `docs/presentation/build.sh` (needs only Nix; it also runs in an agent
+  session). Check the layout in the pages (`pages/slide-NN.png`) or the contact sheets (`sheets/`) of the store path.
+- Commit `build.py`, `nixda.odp` and `nixda.pdf` together.
+- Keep the slides up to date with the decisions (architecture, roadmap, open questions, ADR list, current state).
 
 ### Git
 

@@ -19,6 +19,7 @@
         inputs.devshell.flakeModule
         ./nix/devshells.nix
         ./nix/spikes.nix
+        ./nix/docs.nix
       ];
     };
 }
