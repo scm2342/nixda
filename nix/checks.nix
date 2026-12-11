@@ -1,4 +1,4 @@
-{ ... }:
+{ self, ... }:
 {
   perSystem =
     { pkgs, config, ... }:
@@ -37,6 +37,10 @@
         golangci-lint = goCheck "golangci-lint" [ pkgs.golangci-lint ] ''
           golangci-lint run ./...
         '';
+        # The VM tests of plans/07 level B (ADR-0005: the Nix daemon runs them).
+        basic = pkgs.testers.runNixOSTest (import ./tests/basic.nix { inherit pkgs self; });
+        worker-lost = pkgs.testers.runNixOSTest (import ./tests/worker-lost.nix { inherit pkgs self; });
+        dead-man = pkgs.testers.runNixOSTest (import ./tests/dead-man.nix { inherit pkgs self; });
         gofmt = goCheck "gofmt" [ ] ''
           bad=$(gofmt -l .)
           if [ -n "$bad" ]; then echo "not formatted: $bad"; exit 1; fi

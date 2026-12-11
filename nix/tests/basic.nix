@@ -1,0 +1,99 @@
+# The main VM test of Phase 1 (plans/07 level B, plans/08): remote store mode, the signature, the HTTP binary cache,
+# remote builder mode, a build failure, a declined system, the isolation of the build users, the idle timeout.
+{ pkgs, self }:
+let
+  t = import ./lib.nix { inherit pkgs self; };
+in
+{
+  name = "nixda-basic";
+  nodes = {
+    client = t.client;
+    coordinator = t.coordinator { };
+    worker1 = t.worker "worker1";
+    worker2 = t.worker "worker2";
+  };
+  testScript = ''
+    start_all()
+    coordinator.wait_for_unit("nixda.service")
+    coordinator.wait_for_open_port(5000)
+    for w in (worker1, worker2):
+        w.wait_for_unit("sshd.service")
+        w.wait_for_unit("nixda-worker.service")
+    client.wait_for_unit("multi-user.target")
+    ${t.setupClient}
+
+    with subtest("the build users of a worker cannot reach private networks"):
+        for w in (worker1, worker2):
+            for ip in ("-4", "-6"):
+                w.succeed(f"curl {ip} --max-time 5 -sf http://coordinator:5000/nix-cache-info")
+                w.fail(f"runuser -u nixbld1 -- curl {ip} --max-time 5 -sf http://coordinator:5000/nix-cache-info")
+
+    with subtest("no worker without builds"):
+        assert status()["workers"] == [], status()
+
+    with subtest("remote store mode, as a user that is not trusted"):
+        out = client.succeed(alice(f"nix build {STORE} --no-link --print-out-paths -f /etc/test/drvs.nix a --argstr salt s1 2>&1"))
+        print(out)
+        p = out.strip().splitlines()[-1]
+        assert coordinator.succeed(f"cat {p}").strip() == "hello"
+        sigs = coordinator.succeed(f"nix path-info --sigs {p}")
+        assert "nixda-test-1:" in sigs, sigs
+        s = status()
+        print(coordinator.succeed("nixda status"))
+        assert len(s["workers"]) == 1 and s["workers"][0]["state"] == "ready", s
+
+    with subtest("a feature of the pool (kvm)"):
+        client.succeed(alice(f"nix build {STORE} --no-link -f /etc/test/drvs.nix kvm --argstr salt s1"))
+
+    with subtest("the HTTP binary cache"):
+        client.succeed(f"nix copy --from http://coordinator:5000 --option trusted-public-keys '${t.pub "signing.pub"}' {p}")
+        assert client.succeed(f"cat {p}").strip() == "hello"
+
+    with subtest("nixda workers list, drain, terminate"):
+        print(coordinator.succeed("nixda workers list"))
+        ws = json.loads(coordinator.succeed("nixda workers list --json"))
+        assert len(ws) == 1, ws
+        coordinator.succeed(f"nixda workers drain {ws[0]['id']}")
+        # A draining worker without builds goes away; the next build starts a new worker.
+        coordinator.wait_until_succeeds("test \"$(nixda workers list --json | ${pkgs.jq}/bin/jq length)\" = 0", timeout=30)
+        client.succeed(alice(f"nix build {STORE} --no-link -f /etc/test/drvs.nix a --argstr salt s4"))
+        ws = json.loads(coordinator.succeed("nixda workers list --json"))
+        assert len(ws) == 1 and ws[0]["state"] == "ready", ws
+        coordinator.succeed(f"nixda workers terminate {ws[0]['id']}")
+        coordinator.wait_until_succeeds("test \"$(nixda workers list --json | ${pkgs.jq}/bin/jq length)\" = 0", timeout=30)
+        coordinator.fail("nixda workers drain w-unknown")
+
+    with subtest("a build failure is not repeated"):
+        out = client.fail(alice(f"nix build {STORE} --no-link -f /etc/test/drvs.nix fail --argstr salt s1 2>&1"))
+        print(out)
+        assert "this build fails on purpose" in out, out
+        assert "again on another worker" not in out, out
+
+    with subtest("a system without a pool"):
+        out = client.fail(alice(f"nix build {STORE} --no-link -f /etc/test/drvs.nix arm --argstr salt s1 2>&1"))
+        print(out)
+        assert "Required system: 'aarch64-linux'" in out, out
+        assert "no pool of nixda builds aarch64-linux" in out, out
+
+    with subtest("remote builder mode: the chain through nixda"):
+        client.succeed("mkdir -p /run/test && echo 'builders = ssh-ng://nixda@coordinator x86_64-linux /root/.ssh/id_ed25519 4 1 kvm,nixos-test,big-parallel,benchmark - -' > /run/test/nix.conf"
+                       " && echo 'max-jobs = 0' >> /run/test/nix.conf && systemctl restart nix-daemon")
+        out = client.succeed(alice("nix build --no-link --print-out-paths -f /etc/test/drvs.nix b --argstr salt s2 2>&1"))
+        print(out)
+        assert "b sees dep" in client.succeed(f"cat {out.strip().splitlines()[-1]}")
+
+    with subtest("remote builder mode: an unsigned input of the client is refused"):
+        client.succeed("rm /run/test/nix.conf && systemctl restart nix-daemon")
+        client.succeed("nix build --no-link -f /etc/test/drvs.nix dep --argstr salt s3")
+        client.succeed("echo 'builders = ssh-ng://nixda@coordinator x86_64-linux /root/.ssh/id_ed25519 4 1 - - -' > /run/test/nix.conf"
+                       " && echo 'max-jobs = 0' >> /run/test/nix.conf && systemctl restart nix-daemon")
+        out = client.fail(alice("nix build --no-link -f /etc/test/drvs.nix b --argstr salt s3 2>&1"))
+        assert "lacks a signature by a trusted key" in out, out
+
+    with subtest("the idle timeout frees the workers"):
+        assert len(status()["workers"]) > 0, status()
+        coordinator.wait_until_succeeds("test \"$(nixda status --json | ${pkgs.jq}/bin/jq '.workers | length')\" = 0", timeout=90)
+
+    print(coordinator.succeed("journalctl -u nixda --no-pager | tail -60"))
+  '';
+}

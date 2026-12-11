@@ -85,6 +85,8 @@ Default (a small technical default; the operator can change it):
   - out: all (a security group has no deny rules).
 - The `nftables` rules on the worker drop the traffic of the build users to private and link-local networks
   (02 §7.2). Thus, a fixed-output derivation can reach the internet, but not the VPC and not the metadata service.
+- IPv6 addresses of a VPC are global addresses, not private addresses. When the VPC has IPv6, put its IPv6 CIDR into
+  `services.nixda-worker.isolation.blockedIPv6`. The VM tests found this gap (08 §5).
 - The coordinator connects to the private address of a worker when both are in the same VPC. Traffic in one
   availability zone is free. Thus, the pool manager prefers the zone of the coordinator, when it has capacity.
 

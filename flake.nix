@@ -20,6 +20,7 @@
         ./nix/devshells.nix
         ./nix/packages.nix
         ./nix/checks.nix
+        ./nix/nixos.nix
         ./nix/spikes.nix
         ./nix/docs.nix
       ];
