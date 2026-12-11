@@ -13,7 +13,7 @@
 
 The provider `static` uses test nodes as workers. The tests:
 
-Three VM tests (`nix/tests/`, the checks `basic`, `worker-lost`, `dead-man`). The test `basic` has subtests:
+Four VM tests (`nix/tests/`, the checks `basic`, `worker-lost`, `dead-man`, `aws-worker`). The test `basic` has subtests:
 
 | Test | Content |
 |------|---------|
@@ -24,6 +24,7 @@ Three VM tests (`nix/tests/`, the checks `basic`, `worker-lost`, `dead-man`). Th
 | `basic` | Isolation: a build user (`nixbld1`) on a worker cannot reach the coordinator through IPv4 and IPv6. |
 | `worker-lost` | A worker stops during a build. The build completes on the other worker; the client sees no failure, but a message about the move. |
 | `dead-man` | The worker stays up with the heartbeats. The daemon stops; the worker shuts itself down after the heartbeat age. |
+| `aws-worker` | A cloud worker gets its boot data from a fake metadata service (IMDSv2): host key, key of the coordinator, `max-jobs`, dead-man settings. A build runs on it. A spot notice of the metadata service drains the worker (09 §2.2). |
 
 The isolation test uses `runuser -u nixbld1 curl`, not a fixed-output derivation: the nftables rule matches the group
 `nixbld`, the same for both.

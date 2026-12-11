@@ -45,6 +45,19 @@
         basic = pkgs.testers.runNixOSTest (import ./tests/basic.nix { inherit pkgs self; });
         worker-lost = pkgs.testers.runNixOSTest (import ./tests/worker-lost.nix { inherit pkgs self; });
         dead-man = pkgs.testers.runNixOSTest (import ./tests/dead-man.nix { inherit pkgs self; });
+        aws-worker = pkgs.testers.runNixOSTest (import ./tests/aws-worker.nix { inherit pkgs self; });
+        # The worker system on AWS: an evaluation check (the image has 2.5 GB; S-2 checked its boot).
+        worker-aws =
+          let
+            c = self.nixosConfigurations.worker-aws.config;
+          in
+          assert !c.virtualisation.amazon-init.enable;
+          assert !c.services.amazon-ssm-agent.enable;
+          assert c.services.nixda-worker.cloud.enable && c.services.nixda-worker.deadMan.enable;
+          assert c.services.openssh.settings.AllowUsers == [ "nixda" ];
+          pkgs.runCommand "worker-aws-eval" { } "echo ${
+            builtins.unsafeDiscardStringContext c.system.build.toplevel.drvPath
+          } > $out";
         gofmt = goCheck "gofmt" [ ] ''
           bad=$(gofmt -l cmd internal)
           if [ -n "$bad" ]; then echo "not formatted: $bad"; exit 1; fi

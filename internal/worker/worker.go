@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -30,6 +31,8 @@ type Config struct {
 	CheckInterval config.Duration `json:"checkInterval"`
 	// DaemonSocket is the socket of nix-daemon that the heartbeat checks.
 	DaemonSocket string `json:"daemonSocket"`
+	// Cloud: a cloud worker that gets its boot data from the metadata service (nil: a static host).
+	Cloud *Cloud `json:"cloud,omitempty"`
 }
 
 // Defaults sets the defaults.
@@ -49,6 +52,9 @@ func (c *Config) Defaults() {
 	if c.DaemonSocket == "" {
 		c.DaemonSocket = "/nix/var/nix/daemon-socket/socket"
 	}
+	if c.Cloud != nil {
+		c.Cloud.defaults()
+	}
 }
 
 // Load reads the configuration; a missing file gives the defaults.
@@ -65,11 +71,15 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	c.Defaults()
+	if err := c.applyBoot(); err != nil {
+		return nil, err
+	}
 	return &c, nil
 }
 
 // Heartbeat checks the socket of nix-daemon and writes the heartbeat file (the coordinator calls it through SSH).
-func Heartbeat(c *Config) error {
+// A cloud worker writes the spot events to out (the heartbeat report, api.HeartbeatReport).
+func Heartbeat(c *Config, out io.Writer) error {
 	conn, err := net.DialTimeout("unix", c.DaemonSocket, 5*time.Second)
 	if err != nil {
 		return fmt.Errorf("nix-daemon: %w", err)
@@ -81,6 +91,15 @@ func Heartbeat(c *Config) error {
 			return err
 		}
 		if err := os.WriteFile(c.HeartbeatFile, nil, 0o644); err != nil {
+			return err
+		}
+	}
+	if c.Cloud != nil {
+		b, err := os.ReadFile(c.Cloud.SpotFile)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if _, err := out.Write(b); err != nil {
 			return err
 		}
 	}

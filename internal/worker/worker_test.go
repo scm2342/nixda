@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -39,7 +40,7 @@ func TestHeartbeat(t *testing.T) {
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "socket")
 	c := &Config{HeartbeatFile: filepath.Join(dir, "hb"), DaemonSocket: sock}
-	if err := Heartbeat(c); err == nil {
+	if err := Heartbeat(c, io.Discard); err == nil {
 		t.Fatal("no error without nix-daemon")
 	}
 	ln, err := net.Listen("unix", sock)
@@ -47,7 +48,7 @@ func TestHeartbeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	if err := Heartbeat(c); err != nil {
+	if err := Heartbeat(c, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(c.HeartbeatFile); err != nil {

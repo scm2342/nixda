@@ -44,6 +44,9 @@ Coordinator:
 Worker:
   nixda worker run [--config FILE]       the dead-man check (a service)
   nixda worker heartbeat [--config FILE] the heartbeat (the coordinator calls it through SSH)
+  nixda worker boot [--config FILE]      a cloud worker: the boot data from the metadata service
+  nixda worker spot-watch [--config FILE]
+                                         a cloud worker: the spot events for the heartbeat
 
   nixda version
 `
@@ -284,7 +287,7 @@ func workers(ctx context.Context, args []string) error {
 
 func workerCmd(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: nixda worker run|heartbeat [--config FILE]")
+		return fmt.Errorf("usage: nixda worker run|heartbeat|boot|spot-watch [--config FILE]")
 	}
 	fs := flag.NewFlagSet("worker", flag.ExitOnError)
 	path := fs.String("config", "/etc/nixda/worker.json", "the configuration file")
@@ -297,7 +300,16 @@ func workerCmd(ctx context.Context, args []string) error {
 	case "run":
 		return worker.Run(ctx, c, logger())
 	case "heartbeat":
-		return worker.Heartbeat(c)
+		return worker.Heartbeat(c, os.Stdout)
+	case "boot", "spot-watch":
+		if c.Cloud == nil {
+			return fmt.Errorf("nixda worker %s: the configuration has no cloud part", args[0])
+		}
+		m := &worker.IMDS{Endpoint: c.Cloud.MetadataEndpoint}
+		if args[0] == "boot" {
+			return worker.Boot(ctx, c, m, logger())
+		}
+		return worker.SpotWatch(ctx, c, m, logger())
 	default:
 		return fmt.Errorf("unknown action %q (run, heartbeat)", args[0])
 	}

@@ -11,7 +11,7 @@ provider `aws`, the worker image, the cost guards, the metrics and the MCP serve
 | a | Provider interface for clouds: boot data, a new host key for each worker, instance details (type, zone, market, launch time), error classes (no capacity, quota, permanent), events (spot notice, rebalance) | unit tests with the fake provider |
 | b | `nixda mcp` (IDEA-0007): an MCP server (stdio) on the Unix socket; read tools first | unit tests; VM test `basic` (subtest) |
 | c | `internal/provider/aws`: launch templates, `CreateFleet`, `TerminateInstances`, `DescribeInstances` by tag, the error mapping | unit tests with a fake EC2 API |
-| d | The worker on AWS: boot data from the metadata service, the spot watcher, `nixosConfigurations.worker-aws`, `packages.worker-image-aws` | VM tests with a fake metadata service; boot check of the image (QEMU, OVMF, NVMe) |
+| d | The worker on AWS: boot data from the metadata service, the spot watcher, `nixosConfigurations.worker-aws`, `packages.worker-image-aws` | VM test `aws-worker` with a fake metadata service; evaluation check `worker-aws` |
 | e | `nixda aws upload-image`, `nixda aws images list|prune`; the image of a pool by ID or by tag | unit tests against fake EBS and EC2 endpoints; one upload on AWS (level C) |
 | f | The daemon on AWS: spot notice and rebalance → `draining`; launch errors → back-off and fallback; the comparison with the cloud; the cost guards | unit tests with a fake clock |
 | g | Metrics (Prometheus), `nixda status` with instance hours and a cost estimate; the MCP tools for these | unit tests; VM test |
@@ -26,6 +26,8 @@ heartbeat report with the spot events (02 §8), `nixda status` with the reason, 
 Step b done (2026-12-11): `nixda mcp` (§2.5).
 Step c done (2026-12-11): `internal/provider/aws`, the configuration of the provider and of its pools (§2.1), the
 AWS SDK as the first dependency.
+Step d done (2026-12-11): `nixda worker boot` and `nixda worker spot-watch`, `services.nixda-worker.cloud`, the
+system `worker-aws` and the package `worker-image-aws`, the VM test `aws-worker` (§2.2).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
@@ -72,9 +74,21 @@ AWS SDK as the first dependency.
   The worker monitor asks every 10 seconds on AWS (S-5: about 118 s from the notice to the stop).
 - The image: the Amazon image module of nixpkgs, raw, UEFI (S-2), the module `services.nixda-worker` and the AWS part
   of it. The time to ready of S-2 is 33 to 35 s; a smaller image is optional work.
-- VM tests: a fake metadata service (a small HTTP server of the test, at `169.254.169.254` on the test network). It
-  gives the boot data, and on request a spot notice. Thus, the boot path and the spot notice have level B tests
-  without AWS.
+- VM tests: a fake metadata service (a small HTTP server of the test on its own node; the option
+  `services.nixda-worker.cloud.metadataEndpoint` points to it). It gives the boot data, and on request a spot
+  notice. The coordinator of the test uses the static provider with the host key of the boot data. Thus, the boot
+  path, the build and the spot notice (notice → spot watcher → heartbeat → `draining`) have level B tests without AWS.
+- The files of the boot data: the host key in `/etc/ssh/ssh_host_ed25519_key` (0600), the key of the coordinator in
+  `/run/nixda-worker/authorized_keys` (an `AuthorizedKeysFile` of sshd), `max-jobs` and `cores` in
+  `/run/nixda-worker/nix.conf` (`!include`), the dead-man settings in `/run/nixda-worker/boot.json`. `sshd` needs
+  the boot service: without boot data, sshd does not start (no key of its own), and the dead-man check (10 minutes
+  without a heartbeat) shuts the worker down.
+- The Amazon image of nixpkgs has `amazon-init`: it executes the user data (a shell script, or a NixOS configuration
+  with `nixos-rebuild`). `worker-aws` turns it off, and the SSM agent also. The check `worker-aws` asserts this.
+  `fetch-ec2-metadata` keeps a copy of the user data in `/etc/ec2-metadata/user-data` (only root can read it); this
+  is the same exposure as the host key file.
+- The boot of the image: S-2 measured it (UEFI, 33 to 35 s). The image of nixda gets its first boot on AWS in step
+  e (upload) or i. A local boot check in QEMU is optional work.
 
 ### 2.3 The images
 

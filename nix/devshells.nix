@@ -67,7 +67,7 @@
             help = "run one VM test: vm-test <name>";
             command = ''
               test="$1"; shift
-              sys=$(nix eval --impure --raw --expr builtins.currentSystem)
+              sys=$(nix config show system)
               nix build -L ".#checks.$sys.$test" "$@"
             '';
           }

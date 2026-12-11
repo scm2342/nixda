@@ -14,7 +14,14 @@ let
     inherit (cfg.deadMan) heartbeatMaxAge;
     deadMan = cfg.deadMan.enable;
   }
-  // lib.optionalAttrs (cfg.deadMan.hardDeadline != null) { inherit (cfg.deadMan) hardDeadline; };
+  // lib.optionalAttrs (cfg.deadMan.hardDeadline != null) { inherit (cfg.deadMan) hardDeadline; }
+  // lib.optionalAttrs cfg.cloud.enable {
+    cloud = {
+      inherit (cfg.cloud) metadataEndpoint;
+      authorizedKeysFile = "/run/nixda-worker/authorized_keys";
+      nixConfFile = "/run/nixda-worker/nix.conf";
+    };
+  };
 in
 {
   options.services.nixda-worker = {
@@ -22,7 +29,19 @@ in
     package = mkOption { type = types.package; };
     coordinatorKeys = mkOption {
       type = types.listOf types.str;
-      description = "The public SSH keys of the coordinators.";
+      default = [ ];
+      description = "The public SSH keys of the coordinators (a cloud worker gets the key in the boot data).";
+    };
+    cloud = {
+      enable = mkEnableOption ''
+        a cloud worker (plans/09 §2.2): nixda worker boot reads the boot data from the metadata service (the host
+        key, the key of the coordinator, max-jobs, cores, the dead-man settings), and nixda worker spot-watch gives
+        the spot events to the heartbeat'';
+      metadataEndpoint = mkOption {
+        type = types.str;
+        default = "http://169.254.169.254";
+        description = "The metadata service (IMDSv2). The VM tests use a fake service.";
+      };
     };
     deadMan = {
       enable = mkOption {
@@ -81,56 +100,105 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ cfg.package ];
-    environment.etc."nixda/worker.json".text = builtins.toJSON workerConfig;
+  config = lib.mkIf cfg.enable (
+    lib.mkMerge [
+      {
+        environment.systemPackages = [ cfg.package ];
+        environment.etc."nixda/worker.json".text = builtins.toJSON workerConfig;
 
-    users.groups.nixda = { };
-    users.users.nixda = {
-      isSystemUser = true;
-      group = "nixda";
-      useDefaultShell = true;
-      home = "/var/lib/nixda-worker";
-      openssh.authorizedKeys.keys = cfg.coordinatorKeys;
-    };
-    systemd.tmpfiles.rules = [ "d /var/lib/nixda-worker 0755 nixda nixda -" ];
+        users.groups.nixda = { };
+        users.users.nixda = {
+          isSystemUser = true;
+          group = "nixda";
+          useDefaultShell = true;
+          home = "/var/lib/nixda-worker";
+          openssh.authorizedKeys.keys = cfg.coordinatorKeys;
+        };
+        systemd.tmpfiles.rules = [ "d /var/lib/nixda-worker 0755 nixda nixda -" ];
 
-    services.openssh = {
-      enable = true;
-      settings = {
-        PasswordAuthentication = false;
-        KbdInteractiveAuthentication = false;
-        AllowUsers = [ "nixda" ];
-      };
-    };
+        services.openssh = {
+          enable = true;
+          settings = {
+            PasswordAuthentication = false;
+            KbdInteractiveAuthentication = false;
+            AllowUsers = [ "nixda" ];
+          };
+        };
 
-    nix.settings = {
-      trusted-users = [ "nixda" ];
-      sandbox = true;
-    };
+        nix.settings = {
+          trusted-users = [ "nixda" ];
+          sandbox = true;
+        };
 
-    systemd.services.nixda-worker = {
-      description = "nixda worker checks (dead-man)";
-      wantedBy = [ "multi-user.target" ];
-      restartTriggers = [ config.environment.etc."nixda/worker.json".source ];
-      path = [ config.systemd.package ];
-      serviceConfig = {
-        ExecStart = "${cfg.package}/bin/nixda worker run --config /etc/nixda/worker.json";
-        Restart = "always";
-        RestartSec = 5;
-      };
-    };
+        systemd.services.nixda-worker = {
+          description = "nixda worker checks (dead-man)";
+          wantedBy = [ "multi-user.target" ];
+          after = lib.optional cfg.cloud.enable "nixda-worker-boot.service";
+          restartTriggers = [ config.environment.etc."nixda/worker.json".source ];
+          path = [ config.systemd.package ];
+          serviceConfig = {
+            ExecStart = "${cfg.package}/bin/nixda worker run --config /etc/nixda/worker.json";
+            Restart = "always";
+            RestartSec = 5;
+          };
+        };
 
-    networking.nftables.enable = lib.mkIf cfg.isolation.enable true;
-    networking.nftables.tables.nixda-isolation = lib.mkIf cfg.isolation.enable {
-      family = "inet";
-      content = ''
-        chain output {
-          type filter hook output priority 0; policy accept;
-          meta skgid nixbld ip daddr { ${lib.concatStringsSep ", " cfg.isolation.blockedIPv4} } counter drop
-          meta skgid nixbld ip6 daddr { ${lib.concatStringsSep ", " cfg.isolation.blockedIPv6} } counter drop
-        }
-      '';
-    };
-  };
+        networking.nftables.enable = lib.mkIf cfg.isolation.enable true;
+        networking.nftables.tables.nixda-isolation = lib.mkIf cfg.isolation.enable {
+          family = "inet";
+          content = ''
+            chain output {
+              type filter hook output priority 0; policy accept;
+              meta skgid nixbld ip daddr { ${lib.concatStringsSep ", " cfg.isolation.blockedIPv4} } counter drop
+              meta skgid nixbld ip6 daddr { ${lib.concatStringsSep ", " cfg.isolation.blockedIPv6} } counter drop
+            }
+          '';
+        };
+      }
+      (lib.mkIf cfg.cloud.enable {
+        # Without boot data the worker cannot be used: the dead-man check shuts it down (no heartbeat). The boot data
+        # sets the values of the coordinator.
+        services.nixda-worker.deadMan = {
+          enable = lib.mkDefault true;
+          heartbeatMaxAge = lib.mkDefault "10m";
+        };
+        services.openssh.hostKeys = [
+          {
+            path = "/etc/ssh/ssh_host_ed25519_key";
+            type = "ed25519";
+          }
+        ];
+        services.openssh.authorizedKeysFiles = [ "/run/nixda-worker/authorized_keys" ];
+        nix.extraOptions = "!include /run/nixda-worker/nix.conf";
+
+        systemd.services.nixda-worker-boot = {
+          description = "nixda worker: the boot data from the metadata service";
+          wantedBy = [ "multi-user.target" ];
+          requiredBy = [ "sshd.service" ];
+          before = [
+            "sshd.service"
+            "sshd-keygen.service"
+            "nix-daemon.service"
+          ];
+          after = [ "network-online.target" ];
+          wants = [ "network-online.target" ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = "${cfg.package}/bin/nixda worker boot --config /etc/nixda/worker.json";
+          };
+        };
+        systemd.services.nixda-worker-spot = {
+          description = "nixda worker: the spot events of the metadata service";
+          wantedBy = [ "multi-user.target" ];
+          after = [ "nixda-worker-boot.service" ];
+          serviceConfig = {
+            ExecStart = "${cfg.package}/bin/nixda worker spot-watch --config /etc/nixda/worker.json";
+            Restart = "always";
+            RestartSec = 5;
+          };
+        };
+      })
+    ]
+  );
 }
