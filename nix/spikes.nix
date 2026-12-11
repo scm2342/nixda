@@ -1,6 +1,6 @@
 # Spikes of Phase 0 (plans/05): not part of check. vm-test does not see them; build them with
 # nix build .#legacyPackages.<system>.spikes.<name>
-{ ... }:
+{ inputs, ... }:
 {
   perSystem =
     { pkgs, ... }:
@@ -20,6 +20,12 @@
         # The source of the pinned Nix, to read the build hook protocol (S-4).
         nix-src = pkgs.nix.src;
         nix-version = pkgs.writeText "nix-version" pkgs.nix.version;
+        # S-2: the prepared image (plans/04 option A), raw with UEFI. Only x86_64.
+        s2-image =
+          (inputs.nixpkgs.lib.nixosSystem {
+            inherit (pkgs.stdenv.hostPlatform) system;
+            modules = [ ../spikes/s2-image/image.nix ];
+          }).config.system.build.amazonImage;
       };
     };
 }
