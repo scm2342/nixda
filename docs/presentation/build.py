@@ -678,7 +678,7 @@ for i, (p, t, d, f, l) in enumerate(phases):
 s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
-    "Concept: plans 01 to 08, ADR-0001 to ADR-0010, ideas 0001 to 0006",
+    "Concept: plans 01 to 08, ADR-0001 to ADR-0010, ideas 0001 to 0007",
     "Questions 1 to 11 decided; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "

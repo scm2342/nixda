@@ -28,4 +28,4 @@ example `minWorkers > 0`). Write each conflict down in the plans.
 
 ## Related ideas
 
-None.
+IDEA-0007 (an MCP server: it must not give more access than the CLI).

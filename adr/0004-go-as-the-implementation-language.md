@@ -21,4 +21,4 @@ selected Go.
 
 ## Related ideas
 
-IDEA-0002 (the own protocol frontend: in Go too).
+IDEA-0002 (the own protocol frontend: in Go too). IDEA-0007 (an MCP server: a command of the `nixda` binary).

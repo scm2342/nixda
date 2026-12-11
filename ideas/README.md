@@ -10,6 +10,7 @@ This directory keeps ideas that we possibly examine at a later time. An idea is 
 | [IDEA-0004](0004-ready-workers-that-are-stopped.md) | Ready workers that are stopped, not terminated | New | ADR-0009 |
 | [IDEA-0005](0005-s3-binary-cache-for-the-results.md) | An S3 binary cache for the results | New | ADR-0007 |
 | [IDEA-0006](0006-coordinator-on-kubernetes.md) | The coordinator on Kubernetes | New | ADR-0007, ADR-0009 |
+| [IDEA-0007](0007-mcp-server.md) | An MCP server for debugging and development | New | ADR-0002, ADR-0004 |
 
 ## Rules
 
