@@ -12,8 +12,9 @@ virtualization (KVM in the VM, for NixOS VM tests).
 "nix da" is German for "nothing there": with no builds, nixda runs no machines.
 
 **Status: Phase 1 (the core without a cloud) is done: the provider `static`, the NixOS modules, the VM tests.**
-The AWS account of the user is ready; spike S-1 is done (nested virtualization works on `m8i` spot). The next steps
-are the spikes S-2, S-3, S-5 and Phase 2 (AWS). The current plan is `plans/05-roadmap.md`.
+The AWS account of the user is ready; spikes S-1 (nested virtualization works on `m8i` spot) and S-2 (the prepared
+image boots in about 35 s) are done. The next steps are the spikes S-3, S-5 and Phase 2 (AWS). The current plan is
+`plans/05-roadmap.md`.
 
 ## Layout
 

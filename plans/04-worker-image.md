@@ -30,14 +30,17 @@ Decision (ADR-0008, question 6): **A** is the default for AWS. A start on demand
 **C** is the generic option for providers without an image upload, and for tests of a new provider. nixda calls
 nixos-anywhere in this case. The `nixda.worker` module is the same for all options; disko is only in option C.
 
-The spikes S-2 and S-3 measure the times.
+The spikes S-2 and S-3 measure the times. S-2 (`plans/spikes/s2-image.md`): option A gives 33 to 35 s from the
+request to an active `sshd`.
 
 ## 3. The image (option A)
 
 - Build: `nix build .#worker-image-aws` (the Amazon image module of nixpkgs, format raw, UEFI boot).
 - Upload: `nixda aws upload-image`. It uses the EBS direct API (as `coldsnap`) to make a snapshot without an S3
   bucket. Then it registers an AMI (`x86_64`, ENA, UEFI) with the tags `nixda:image` and the store path of the
-  system. It prints the AMI ID.
+  system. It prints the AMI ID. S-2 showed that these calls work with the tags of nixda (`coldsnap` cannot set the
+  tags).
+- Check before the upload: the image boots in QEMU with OVMF and an NVMe disk (as `spikes.s2-boot` in S-2).
 - The image is generic: it has no keys and no configuration of a coordinator. All of this comes in the boot data.
   Thus, one image can serve more coordinators.
 - A pool names its image by the AMI ID, or by "the newest image with the tag `nixda:image`".

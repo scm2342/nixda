@@ -59,6 +59,9 @@ The time from the request to the first build is important for the use "on demand
 With nixos-anywhere on a normal Linux image, the install adds some minutes (kexec, partitions, copy of the system,
 reboot). Thus, the default is a prepared NixOS image (ADR-0008, refer to 04). Spikes S-2 and S-3 measure both.
 
+S-2 (2026-12-11, `plans/spikes/s2-image.md`): with a prepared image on `m8i.large` spot, `CreateFleet` to `running`
+takes about 5 s, and the request to an active `sshd` takes 33 to 35 s. Both targets are met.
+
 ## 4. Spot instances
 
 - **Capacity**: when a type has no spot capacity (`InsufficientInstanceCapacity`), the pool manager tries the next
@@ -108,6 +111,9 @@ The IAM policy of the coordinator (an instance profile, or keys of an IAM user w
   (`aws:RequestTag`), only for the permitted AMIs, subnets and security groups, and only for `c8i`, `m8i`, `r8i` types.
 - `ec2:CreateFleet` and `ec2:CreateLaunchTemplate`: the tag condition applies only to the new fleet and the new
   template. AWS also authorizes `CreateFleet` against the subnets, the launch template and the image (S-1 §3.4).
+- `ec2:RegisterImage` (the upload of an image, 04 §3): the tag condition applies to the new image. AWS also
+  authorizes `RegisterImage` against the snapshot; allow it only for snapshots with the tag `nixda:coordinator`
+  (S-2 §3.4). `ebs:StartSnapshot` with the tag; `ebs:PutSnapshotBlock` and `ebs:CompleteSnapshot` on tagged snapshots.
 - `ec2:TerminateInstances` only for instances with the tag `nixda:coordinator = <id>` (`aws:ResourceTag`).
 - `ec2:Describe*` (instances, spot price history, images).
 - `iam:PassRole` is not necessary (workers have no role).
