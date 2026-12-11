@@ -14,7 +14,8 @@ virtualization (KVM in the VM, for NixOS VM tests).
 **Status: Phase 1 (the core without a cloud) is done: the provider `static`, the NixOS modules, the VM tests.**
 The AWS account of the user is ready; spikes S-1 (nested virtualization works on `m8i` spot), S-2 (the prepared
 image boots in about 35 s), S-3 (options B and C: 52 s and 111 s) and S-5 (spot notice about 2 minutes before the
-stop) are done. The next step is Phase 2 (AWS). The current plan is `plans/05-roadmap.md`.
+stop) are done. Phase 2 (AWS, `plans/09-phase-2.md`): the steps a to h are done; the level C test (`aws-e2e`) passed
+with a local coordinator VM. Next: the exit test with an EC2 coordinator. The roadmap is `plans/05-roadmap.md`.
 
 ## Layout
 

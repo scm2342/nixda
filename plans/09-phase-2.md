@@ -35,8 +35,9 @@ the reason of a postpone for the client (§2.4).
 Step g done (2026-12-11): the metrics, the cost estimate, the MCP tools `metrics` and `worker_journal` (§2.5).
 Step h done (2026-12-11): the module options for AWS, `examples/aws/` (the IAM policy, the OpenTofu example), the
 checks `module-aws` and `aws-example`, `nixda config check` (§2.6, §2.7). Next: step i, with the user (§3).
-Step i, the harness done (2026-12-11): `aws-e2e`, the development coordinator, the check `aws-e2e` (§3.1). Next: the
-first run on AWS, with the agreement of the user.
+Step i, the harness done (2026-12-11): `aws-e2e`, the development coordinator, the check `aws-e2e` (§3.1).
+Step i, the level C test with the local coordinator passed (2026-12-11, §3.2). Next: the run with an EC2 coordinator
+from the OpenTofu example (the user applies it with an administrator role, question 17).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
@@ -247,6 +248,32 @@ condition on a tag requires the value of this coordinator (not only the key, as 
   templates and the launch templates of the test. The AMIs stay for the next run.
 - The security groups and the FIS templates have the tag `nixda:coordinator=nixda-e2e` (the permission set
   `NixdaSpikes` needs the tag key). The coordinator `nixda-dev` does not change them.
+
+### 3.2 Results of the first runs (2026-12-11)
+
+| Run | Result | Cause and fix |
+|-----|--------|---------------|
+| 1 | Fail at the upload (AccessDenied) | `ebs:StartSnapshot` with tags needs `ec2:CreateTags` (§2.6); the user changed the permission set |
+| 2 | Fail in the test build after 15 minutes | nginx without a virtual host does not listen (a fault of the test, not of nixda) |
+| 3 | Pass | - |
+
+Run 3 (steps 0 to 5 of §3, with the local coordinator):
+
+- The upload: 555 s (4746 blocks, 3446 zero blocks not sent; with the wait for the AMI). Again: 1 s (the tag
+  `nixda:source`).
+- `quick`: two spot workers (`m8i.large`) start from zero for the closures of the nodes; each is ready 30 to 36 s after
+  the launch. The build takes 171 s with the start. The result has the signature of the coordinator.
+- `long`: FIS sends the spot notice. nixda drains the worker at once, and the client gets the message
+  "worker … failed (the worker is draining (spot interruption notice …)); building … again on another worker". The
+  build moves to the other worker and succeeds (500 s in total).
+- 304 s after the last build, no worker runs (idle timeout 5 minutes).
+- `nixda status`: 0.35 instance hours, cost estimate 0.02 USD. The end check finds no instance, no worker version of
+  a launch template and no volume of the coordinator.
+- The cost of the three runs: below 0.30 USD (FIS about 0.20 USD).
+- The launch template tags are request tags for the instances and volumes of `CreateFleet` (§2.6: verified). The
+  subnets of the default VPC give public addresses with the overrides of `CreateFleet` (`connect = public`).
+- The test is a NixOS VM test of nixda (`nix/e2e/test.nix`), not of nixpkgs: the tests of nixpkgs are in the public
+  cache, and the worker would then not build them.
 
 ## 4. Risks
 
