@@ -1,6 +1,6 @@
 # IDEA-0007: An MCP server for debugging and development
 
-- Status: New
+- Status: Promoted to roadmap Phase 2 (05), 2026-12-11
 - Date: 2026-12-11
 - Related ADRs: ADR-0002 (security first: the server must not give more access than the CLI), ADR-0004 (Go, one
   binary: the server is a command of `nixda`)

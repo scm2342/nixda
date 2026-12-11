@@ -665,7 +665,7 @@ phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spik
           ("Phase 1 – 0.1", "The core without a cloud", "Done: nixda serve, build-hook (proxy, replay), worker, "
            "status; provider static; NixOS modules; VM tests basic, worker-lost, dead-man.", SAND_LIGHT, AMBER),
           ("Phase 2 – 0.2", "AWS on demand", "Provider aws, worker image, upload, start from 0, idle timeout, "
-           "dead-man check, cost guards, OpenTofu example, metrics.", TEAL_LIGHT, TEAL),
+           "dead-man check, cost guards, OpenTofu example, metrics, MCP server.", TEAL_LIGHT, TEAL),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
            "coordinator on Kubernetes.", GREY_LIGHT, GREY)]
 for i, (p, t, d, f, l) in enumerate(phases):
@@ -693,6 +693,7 @@ add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     (1, "provider aws: CreateFleet spot, prepared AMI (35 s to SSH)"),
     (1, "worker image + upload (EBS direct API), boot data"),
     (1, "spot notice → draining, cost guards; end-to-end test with FIS"),
+    (1, "nixda mcp: an MCP server for debugging (IDEA-0007)"),
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",
     "The internal hook protocol of Nix changes → pinned Nix, VM tests",

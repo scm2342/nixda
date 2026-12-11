@@ -1,6 +1,6 @@
 # 05 – Roadmap
 
-## Phase 0: concept and spikes
+## Phase 0: concept and spikes (done)
 
 Step a (done 2026-12-10): the repository, the devshell, the concept (plans 01 to 07), the first ADRs.
 
@@ -40,7 +40,7 @@ budget (an action of the user).
 
 S-4 runs first: it needs no AWS account. S-1 decides if the concept works on AWS.
 
-## Phase 1: the core without a cloud (release 0.1, current)
+## Phase 1: the core without a cloud (release 0.1, done)
 
 Status 2026-12-11: the steps a to f of 08 are done. The exit test passes (the VM test `worker-lost`). The release
 0.1 waits for the user (tag and push).
@@ -53,13 +53,15 @@ Status 2026-12-11: the steps a to f of 08 are done. The exit test passes (the VM
 - Exit test: a client builds through a coordinator on two static workers in a VM test. A worker fails during a
   build, and the build completes on the other worker.
 
-## Phase 2: AWS on demand (release 0.2)
+## Phase 2: AWS on demand (release 0.2, next)
 
 - The provider `aws` (03): launch, terminate, list, tags, spot, fallback types, the interruption notice.
 - The worker image and `nixda aws upload-image` (04).
 - Start on demand from zero, idle timeout, maximum lifetime, the dead-man check, the cost guards (02 §6).
 - The OpenTofu example for the AWS resources.
 - The metrics and `nixda status` with the instance hours.
+- `nixda mcp` (IDEA-0007): an MCP server (stdio) on the Unix socket of the daemon, for debugging and development.
+  Tools that read the state; tools that change something only when the operator enables them. A VM test of level B.
 - Exit test (level C, on the account of the operator): a NixOS VM test of a real project builds through nixda from
   zero workers. After the idle timeout, no instance runs. A forced spot interruption (FIS) does not fail the build.
 
