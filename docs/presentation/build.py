@@ -649,7 +649,7 @@ table(s, MARGIN, BODY_TOP, W - 2 * MARGIN, ["ADR", "Decision", "Status"], [
     ["0003", "ASD-STE100 for the documentation", "Accepted"],
     ["0004", "Go, one binary, no cgo", "Accepted"],
     ["0005", "Nix flake with flake-parts and devshell", "Accepted"],
-    ["0006", "AWS EC2 m8i spot with nested virtualization first", "Proposed (S-1 passed)"],
+    ["0006", "AWS EC2 m8i spot with nested virtualization first", "Accepted"],
     ["0007", "A normal nix-daemon, with nixda as the build hook", "Accepted"],
     ["0008", "A prepared NixOS AMI; nixos-anywhere as the generic path", "Accepted"],
     ["0009", "Disposable workers with a dead-man check", "Proposed"],

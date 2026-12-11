@@ -1,6 +1,7 @@
 # ADR-0006: AWS EC2 m8i spot instances with nested virtualization as the first provider
 
-- Status: Proposed (questions 5 and 7 decided; spike S-1 must show that spot and nested virtualization work together)
+- Status: Accepted (2026-12-11, by the user, after spike S-1: spot and nested virtualization work together,
+  plans/spikes/s1-nested-kvm.md)
 - Date: 2026-12-10
 
 ## Context
