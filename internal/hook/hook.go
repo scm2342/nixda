@@ -3,6 +3,7 @@ package hook
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -105,7 +106,7 @@ func (h *Hook) Run(ctx context.Context, stdin io.Reader, stderr io.Writer) int {
 			fmt.Fprint(stderr, "# postpone\n")
 		case api.Decline:
 			if resp.Reason != "" {
-				fmt.Fprintf(stderr, "nixda: %s\n", resp.Reason)
+				logMsg(stderr, lvlError, "nixda: %s", resp.Reason)
 			}
 			fmt.Fprint(stderr, "# decline\n")
 		case api.Accept:
@@ -124,13 +125,13 @@ func (h *Hook) build(ctx context.Context, r *nixwire.Reader, stderr io.Writer, s
 	inputs, err := r.Strings()
 	if err != nil {
 		h.release(ctx, resp.LeaseID, api.Success) // free the slot; nothing ran
-		fmt.Fprintf(stderr, "nixda build-hook: read inputs: %v\n", err)
+		logMsg(stderr, lvlError, "nixda build-hook: read inputs: %v", err)
 		return 1
 	}
 	outputs, err := r.Strings()
 	if err != nil {
 		h.release(ctx, resp.LeaseID, api.Success)
-		fmt.Fprintf(stderr, "nixda build-hook: read outputs: %v\n", err)
+		logMsg(stderr, lvlError, "nixda build-hook: read outputs: %v", err)
 		return 1
 	}
 
@@ -138,7 +139,7 @@ func (h *Hook) build(ctx context.Context, r *nixwire.Reader, stderr io.Writer, s
 		code := h.runOnce(ctx, stderr, settings, t, inputs, outputs, resp)
 		if code == 0 {
 			if err := h.Signer.Sign(ctx, t.DrvPath); err != nil {
-				fmt.Fprintf(stderr, "nixda: sign the outputs of %s: %v\n", t.DrvPath, err)
+				logMsg(stderr, lvlError, "nixda: sign the outputs of %s: %v", t.DrvPath, err)
 				h.release(ctx, resp.LeaseID, api.Success)
 				return 1
 			}
@@ -147,22 +148,22 @@ func (h *Hook) build(ctx context.Context, r *nixwire.Reader, stderr io.Writer, s
 		}
 		rel, err := h.Daemon.Release(ctx, resp.LeaseID, api.Failure)
 		if err != nil {
-			fmt.Fprintf(stderr, "nixda: release the lease: %v\n", err)
+			logMsg(stderr, lvlError, "nixda: release the lease: %v", err)
 			return code
 		}
 		if rel.Verdict != api.Retry {
 			return code
 		}
 		if attempt >= h.MaxAttempts {
-			fmt.Fprintf(stderr, "nixda: %s: infrastructure failure after %d attempts (%s)\n", t.DrvPath, attempt,
+			logMsg(stderr, lvlError, "nixda: %s: infrastructure failure after %d attempts (%s)", t.DrvPath, attempt,
 				rel.Reason)
 			return code
 		}
-		fmt.Fprintf(stderr, "nixda: worker %s failed (%s); building %s again on another worker\n",
+		logMsg(stderr, lvlWarn, "nixda: worker %s failed (%s); building %s again on another worker",
 			resp.Worker.ID, rel.Reason, t.DrvPath)
 		resp, err = h.acquireForRetry(ctx, t, attempt+1)
 		if err != nil {
-			fmt.Fprintf(stderr, "nixda: %v\n", err)
+			logMsg(stderr, lvlError, "nixda: %v", err)
 			return code
 		}
 	}
@@ -173,10 +174,20 @@ func (h *Hook) runOnce(ctx context.Context, stderr io.Writer, settings []Setting
 	input := BuildRemoteInput(settings, MachineLine(*resp.Worker, h.SSHKeyFile), t, inputs, outputs)
 	rctx, stop := context.WithCancel(ctx)
 	defer stop()
-	go h.renewLoop(rctx, resp.LeaseID)
-	accepted, code, err := h.Runner.Run(ctx, input, stderr)
+	lost := make(chan struct{})
+	go h.renewLoop(rctx, resp.LeaseID, lost, stop)
+	accepted, code, err := h.Runner.Run(rctx, input, stderr)
+	select {
+	case <-lost:
+		logMsg(stderr, lvlWarn, "nixda: worker %s is lost; the build stops there", resp.Worker.ID)
+		if code == 0 {
+			code = 1
+		}
+		return code
+	default:
+	}
 	if err != nil {
-		fmt.Fprintf(stderr, "nixda: build-remote: %v\n", err)
+		logMsg(stderr, lvlError, "nixda: build-remote: %v", err)
 		if code == 0 {
 			code = 1
 		}
@@ -188,7 +199,9 @@ func (h *Hook) runOnce(ctx context.Context, stderr io.Writer, settings []Setting
 	return code
 }
 
-func (h *Hook) renewLoop(ctx context.Context, lease string) {
+// renewLoop renews the lease. When the daemon says that the worker is lost, it closes lost and stops the build.
+// Other errors (the daemon restarts, the lease is unknown after a restart) do not stop the build.
+func (h *Hook) renewLoop(ctx context.Context, lease string, lost chan struct{}, stop func()) {
 	t := time.NewTicker(h.RenewInterval)
 	defer t.Stop()
 	for {
@@ -196,7 +209,11 @@ func (h *Hook) renewLoop(ctx context.Context, lease string) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			_ = h.Daemon.Renew(ctx, lease)
+			if err := h.Daemon.Renew(ctx, lease); errors.Is(err, api.ErrWorkerLost) {
+				close(lost)
+				stop()
+				return
+			}
 		}
 	}
 }
@@ -257,4 +274,21 @@ func FilterReply(r io.Reader, w io.Writer) (bool, error) {
 			return accepted, err
 		}
 	}
+}
+
+// Log levels of Nix (lvlError, lvlWarn).
+const (
+	lvlError = 0
+	lvlWarn  = 1
+)
+
+// logMsg writes a message for the client. After the accept, nix-daemon passes only JSON log messages of the hook
+// to the client and drops all other lines (Nix: derivation-building-goal.cc).
+func logMsg(w io.Writer, level int, format string, args ...any) {
+	b, _ := json.Marshal(struct {
+		Action string `json:"action"`
+		Level  int    `json:"level"`
+		Msg    string `json:"msg"`
+	}{"msg", level, fmt.Sprintf(format, args...)})
+	fmt.Fprintf(w, "@nix %s\n", b)
 }

@@ -482,3 +482,61 @@ func TestAPIOverSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLostWorkerLeases(t *testing.T) {
+	e := newEnv(t, testConfig())
+	e.d.Acquire(req(1))
+	e.boot()
+	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
+	e.pr.setDown("i-1", true)
+	for range 3 {
+		e.d.Monitor(e.ctx)
+	}
+	if err := e.d.Renew(r.LeaseID); !errors.Is(err, ErrWorkerLost) {
+		t.Fatalf("renew: %v", err)
+	}
+	e.d.Tick(e.ctx) // terminated; the lease stays, still lost
+	if err := e.d.Renew(r.LeaseID); !errors.Is(err, ErrWorkerLost) {
+		t.Fatalf("renew after the termination: %v", err)
+	}
+	if v := e.d.Release(e.ctx, r.LeaseID, api.Failure); v.Verdict != api.Retry {
+		t.Fatalf("verdict %+v", v)
+	}
+	if err := e.d.Renew(r.LeaseID); !errors.Is(err, ErrUnknownLease) {
+		t.Fatalf("renew after the release: %v", err)
+	}
+}
+
+func TestRenewLostOverSocket(t *testing.T) {
+	cfg := testConfig()
+	cfg.Socket = filepath.Join(t.TempDir(), "nixda.sock")
+	e := newEnv(t, cfg)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = e.d.Serve(ctx) }()
+	e.d.Acquire(req(1))
+	e.boot()
+	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
+	if err := e.d.WorkerAction(r.Worker.ID, "terminate"); err != nil {
+		t.Fatal(err)
+	}
+	c := api.NewClient(cfg.Socket)
+	var err error
+	for range 100 {
+		if err = c.Renew(ctx, r.LeaseID); !isDial(err) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !errors.Is(err, api.ErrWorkerLost) {
+		t.Fatalf("renew: %v", err)
+	}
+	if err := c.Renew(ctx, "l-unknown"); err == nil || errors.Is(err, api.ErrWorkerLost) {
+		t.Fatalf("renew of an unknown lease: %v", err)
+	}
+}
+
+func isDial(err error) bool {
+	var he *api.HTTPError
+	return err != nil && !errors.As(err, &he)
+}

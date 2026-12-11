@@ -9,7 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
+	"time"
 )
+
+// SSHKeepalive are the SSH options for the connections of build-remote to a worker: no answer for one minute ends
+// the connection.
+const SSHKeepalive = "-o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 
 // BuildRemote runs `nix __build-remote` of the pinned Nix.
 type BuildRemote struct {
@@ -27,6 +33,14 @@ func (b BuildRemote) Run(ctx context.Context, input []byte, stderr io.Writer) (b
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Stdout = stderr
 	cmd.ExtraFiles = b.ExtraFiles
+	// A worker that stops (spot interruption, crash) sends no TCP reset: the keepalive ends the SSH connection.
+	cmd.Env = append(os.Environ(), "NIX_SSHOPTS="+strings.TrimSpace(os.Getenv("NIX_SSHOPTS")+" "+SSHKeepalive))
+	// build-remote gets an own process group, so that a cancel also stops its ssh child: the ssh child keeps the
+	// stderr pipe open until the keepalive ends the connection. nix-daemon kills the process group of the hook, which
+	// no longer contains build-remote: Pdeathsig stops build-remote when the hook dies (ssh then gets EOF).
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
 	pipe, err := cmd.StderrPipe()
 	if err != nil {
 		return false, 1, err

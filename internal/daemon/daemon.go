@@ -53,6 +53,8 @@ type worker struct {
 type lease struct {
 	id, worker, drv string
 	expires         time.Time
+	// lost: the worker of the lease is lost; the renewal tells the hook to stop the build and move it.
+	lost bool
 }
 
 type entry struct {
@@ -222,8 +224,12 @@ func (d *Daemon) freeWorker(pool string) *worker {
 	return best
 }
 
-// ErrUnknownLease is returned for a lease that does not exist (any more).
+// ErrUnknownLease is returned for a lease that does not exist (any more). The hook continues its build: after a
+// restart, the daemon does not know the leases of the running builds.
 var ErrUnknownLease = errors.New("unknown lease")
+
+// ErrWorkerLost is returned by Renew when the worker of the lease is lost: the hook stops the build and moves it.
+var ErrWorkerLost = errors.New("the worker of the lease is lost")
 
 // Renew extends a lease.
 func (d *Daemon) Renew(id string) error {
@@ -232,6 +238,9 @@ func (d *Daemon) Renew(id string) error {
 	l := d.leases[id]
 	if l == nil {
 		return ErrUnknownLease
+	}
+	if l.lost {
+		return ErrWorkerLost
 	}
 	l.expires = d.now().Add(d.cfg.Intervals.LeaseTimeout.D())
 	return nil
@@ -253,6 +262,10 @@ func (d *Daemon) Release(ctx context.Context, id string, outcome api.Outcome) ap
 	if w != nil {
 		delete(w.leases, id)
 		w.lastBusy = d.now()
+	}
+	if l.lost && outcome == api.Failure {
+		d.mu.Unlock()
+		return api.ReleaseResponse{Verdict: api.Retry, Reason: "the worker is lost"}
 	}
 	if outcome == api.Success {
 		d.mu.Unlock()
@@ -297,6 +310,13 @@ func (d *Daemon) setState(w *worker, s State, reason string) {
 	}
 	d.log.Info("worker state", "worker", w.id, "from", string(w.state), "to", string(s), "reason", reason)
 	w.state, w.reason = s, reason
+	if s == Lost {
+		for id := range w.leases {
+			if l := d.leases[id]; l != nil {
+				l.lost = true
+			}
+		}
+	}
 }
 
 type action struct {
@@ -466,8 +486,11 @@ func (d *Daemon) terminate(ctx context.Context, w *worker) {
 		w.state = Lost // the next plan() tries again
 		return
 	}
+	// The leases stay until the hooks release them (or they expire): a renewal tells the hook that the worker is lost.
 	for id := range w.leases {
-		delete(d.leases, id)
+		if l := d.leases[id]; l != nil {
+			l.lost = true
+		}
 	}
 	delete(d.workers, w.id)
 	d.log.Info("worker gone", "worker", w.id, "instance", w.inst.ID, "reason", w.reason)

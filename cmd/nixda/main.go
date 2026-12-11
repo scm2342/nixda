@@ -119,6 +119,8 @@ type hookConfig struct {
 	SSHKeyFile     string `json:"sshKeyFile"`
 	SigningKeyFile string `json:"signingKeyFile"`
 	MaxAttempts    int    `json:"maxAttempts"`
+	// RenewInterval of the lease (default 30s; the VM tests use less).
+	RenewInterval config.Duration `json:"renewInterval"`
 }
 
 func buildHook(ctx context.Context, args []string) int {
@@ -147,9 +149,10 @@ func buildHook(ctx context.Context, args []string) int {
 		Daemon: api.NewClient(c.Socket),
 		Runner: hook.BuildRemote{Nix: c.Nix, Verbosity: fs.Arg(0),
 			ExtraFiles: []*os.File{nil, os.NewFile(4, "builder-out"), os.NewFile(5, "builder-out-read")}},
-		Signer:      hook.NixSigner{Nix: c.Nix, KeyFile: c.SigningKeyFile},
-		SSHKeyFile:  c.SSHKeyFile,
-		MaxAttempts: c.MaxAttempts,
+		Signer:        hook.NixSigner{Nix: c.Nix, KeyFile: c.SigningKeyFile},
+		SSHKeyFile:    c.SSHKeyFile,
+		MaxAttempts:   c.MaxAttempts,
+		RenewInterval: c.RenewInterval.D(),
 	}
 	return h.Run(ctx, os.Stdin, os.Stderr)
 }

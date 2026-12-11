@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"reflect"
@@ -173,6 +174,22 @@ func TestRetryOnAnotherWorker(t *testing.T) {
 	if !reflect.DeepEqual(d.released, []api.Outcome{api.Failure, api.Success}) {
 		t.Fatalf("released %v", d.released)
 	}
+	// After the accept, nix-daemon shows only JSON log messages of the hook to the client (VM test worker-lost).
+	var moved string
+	for _, l := range strings.Split(out.String(), "\n") {
+		if strings.Contains(l, "again on another worker") {
+			moved = l
+		}
+	}
+	msg, ok := strings.CutPrefix(moved, "@nix ")
+	var m struct {
+		Action string `json:"action"`
+		Level  int    `json:"level"`
+		Msg    string `json:"msg"`
+	}
+	if !ok || json.Unmarshal([]byte(msg), &m) != nil || m.Action != "msg" || !strings.Contains(m.Msg, "w1") {
+		t.Fatalf("the message of the move is not a JSON log message: %q", moved)
+	}
 }
 
 func TestBuildFailureIsFinal(t *testing.T) {
@@ -212,7 +229,8 @@ func TestDecline(t *testing.T) {
 	d := &fakeDaemon{acquire: []api.AcquireResponse{{Decision: api.Decline, Reason: "no pool for aarch64-linux"}}}
 	var out bytes.Buffer
 	newHook(d, &fakeRunner{}, &fakeSigner{}).Run(context.Background(), bytes.NewReader(daemonInput(1, false)), &out)
-	if out.String() != "nixda: no pool for aarch64-linux\n# decline\n" {
+	want := `@nix {"action":"msg","level":0,"msg":"nixda: no pool for aarch64-linux"}` + "\n# decline\n"
+	if out.String() != want {
 		t.Fatalf("output %q", out.String())
 	}
 }
@@ -263,4 +281,44 @@ func FuzzHookInput(f *testing.F) {
 		newHook(d, &fakeRunner{codes: []int{1}}, &fakeSigner{}).Run(context.Background(), bytes.NewReader(data),
 			io.Discard)
 	})
+}
+
+type lostDaemon struct{ fakeDaemon }
+
+func (d *lostDaemon) Renew(_ context.Context, lease string) error {
+	if lease == "l-w1" {
+		return api.ErrWorkerLost
+	}
+	return nil
+}
+
+// blockingRunner waits for the end of ctx on the first run (a build on a worker that does not answer).
+type blockingRunner struct{ runs int }
+
+func (r *blockingRunner) Run(ctx context.Context, _ []byte, _ io.Writer) (bool, int, error) {
+	r.runs++
+	if r.runs == 1 {
+		<-ctx.Done()
+		return true, 1, nil
+	}
+	return true, 0, nil
+}
+
+func TestLostWorkerStopsAndMovesBuild(t *testing.T) {
+	d := &lostDaemon{fakeDaemon{acquire: []api.AcquireResponse{accept("w1"), accept("w2")},
+		verdicts: []api.Verdict{api.Retry}}}
+	r := &blockingRunner{}
+	h := newHook(d, r, &fakeSigner{})
+	h.RenewInterval = time.Millisecond
+	var out bytes.Buffer
+	done := make(chan int, 1)
+	go func() { done <- h.Run(context.Background(), bytes.NewReader(daemonInput(1, true)), &out) }()
+	select {
+	case code := <-done:
+		if code != 0 || r.runs != 2 || !strings.Contains(out.String(), "worker w1 is lost") {
+			t.Fatalf("exit %d, runs %d, output %q", code, r.runs, out.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the build on the lost worker did not stop")
+	}
 }

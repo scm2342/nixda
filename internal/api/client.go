@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -49,7 +50,8 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("nixda daemon: %s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(msg))
+		return &HTTPError{Code: resp.StatusCode, Msg: fmt.Sprintf("nixda daemon: %s %s: %s: %s", method, path,
+			resp.Status, bytes.TrimSpace(msg))}
 	}
 	if out == nil {
 		return nil
@@ -64,9 +66,25 @@ func (c *Client) Acquire(ctx context.Context, req AcquireRequest) (AcquireRespon
 	return r, err
 }
 
-// Renew extends a lease.
+// HTTPError is an answer of the daemon that is not 200.
+type HTTPError struct {
+	Code int
+	Msg  string
+}
+
+func (e *HTTPError) Error() string { return e.Msg }
+
+// ErrWorkerLost is the answer to a renewal when the worker of the lease is lost (HTTP 410).
+var ErrWorkerLost = errors.New("the worker of the lease is lost")
+
+// Renew extends a lease. It returns ErrWorkerLost when the worker of the lease is lost.
 func (c *Client) Renew(ctx context.Context, lease string) error {
-	return c.call(ctx, http.MethodPost, "/v1/leases/"+url.PathEscape(lease)+"/renew", nil, nil)
+	err := c.call(ctx, http.MethodPost, "/v1/leases/"+url.PathEscape(lease)+"/renew", nil, nil)
+	var he *HTTPError
+	if errors.As(err, &he) && he.Code == http.StatusGone {
+		return ErrWorkerLost
+	}
+	return err
 }
 
 // Release ends a lease.

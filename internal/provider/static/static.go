@@ -17,32 +17,41 @@ type Provider struct {
 	hosts []config.StaticHost
 	now   func() time.Time
 
-	mu     sync.Mutex
-	active map[string]provider.Instance // by host name
+	mu       sync.Mutex
+	active   map[string]provider.Instance // by host name
+	released map[string]time.Time
 }
 
 // New returns the provider for the hosts.
 func New(c *config.Static, now func() time.Time) *Provider {
-	return &Provider{hosts: c.Hosts, now: now, active: map[string]provider.Instance{}}
+	return &Provider{hosts: c.Hosts, now: now, active: map[string]provider.Instance{}, released: map[string]time.Time{}}
 }
 
-// Launch implements provider.Provider.
+// Launch implements provider.Provider. It takes the free host that was released longest ago (a host that was never
+// used first), so that a host that failed is not taken again at once.
 func (p *Provider) Launch(_ context.Context, spec provider.LaunchSpec) (provider.Instance, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, h := range p.hosts {
+	var best *config.StaticHost
+	for i := range p.hosts {
+		h := &p.hosts[i]
 		if _, busy := p.active[h.Name]; busy {
 			continue
 		}
 		if len(h.Pools) > 0 && !slices.Contains(h.Pools, spec.Pool.Name) {
 			continue
 		}
-		inst := provider.Instance{ID: h.Name, Pool: spec.Pool.Name, Address: h.Address, HostKey: h.HostKey,
-			Created: p.now()}
-		p.active[h.Name] = inst
-		return inst, nil
+		if best == nil || p.released[h.Name].Before(p.released[best.Name]) {
+			best = h
+		}
 	}
-	return provider.Instance{}, provider.ErrNoCapacity
+	if best == nil {
+		return provider.Instance{}, provider.ErrNoCapacity
+	}
+	inst := provider.Instance{ID: best.Name, Pool: spec.Pool.Name, Address: best.Address, HostKey: best.HostKey,
+		Created: p.now()}
+	p.active[best.Name] = inst
+	return inst, nil
 }
 
 // Terminate implements provider.Provider.
@@ -50,6 +59,7 @@ func (p *Provider) Terminate(_ context.Context, id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.active, id)
+	p.released[id] = p.now()
 	return nil
 }
 

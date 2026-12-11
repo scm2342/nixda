@@ -30,7 +30,11 @@ func (d *Daemon) Handler() http.Handler {
 		reply(w, d.Acquire(req))
 	})
 	mux.HandleFunc("POST /v1/leases/{id}/renew", func(w http.ResponseWriter, r *http.Request) {
-		if err := d.Renew(r.PathValue("id")); err != nil {
+		switch err := d.Renew(r.PathValue("id")); {
+		case errors.Is(err, ErrWorkerLost):
+			http.Error(w, err.Error(), http.StatusGone)
+			return
+		case err != nil:
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
