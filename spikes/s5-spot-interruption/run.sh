@@ -6,7 +6,7 @@
 #   ./run.sh            build the slow derivation, make the SSH key (free, local)
 #   ./run.sh --go       the experiment (FIS costs 0.10 USD per action-minute)
 #   ./run.sh --cleanup  terminate the instances; delete the FIS templates, launch template, security group, key pair
-# Needs the role nixda-fis-spike (made by the user). Profile nixda; each resource has the tag nixda:coordinator=spike-s5.
+# Needs the role nixda-fis-spike-ec2 (made by the user). Profile nixda; each resource has the tag nixda:coordinator=spike-s5.
 set -euo pipefail
 export AWS_PROFILE=${AWS_PROFILE:-nixda} AWS_REGION=${AWS_REGION:-eu-central-1} AWS_PAGER=""
 cd "$(dirname "$0")"
@@ -57,8 +57,8 @@ case ${1:-} in
 esac
 
 account=$(aws sts get-caller-identity --query Account --output text)
-role=arn:aws:iam::$account:role/nixda-fis-spike
-aws iam get-role --role-name nixda-fis-spike >/dev/null 2>&1 || log "note: cannot read the role (no iam:GetRole); FIS will tell"
+role=arn:aws:iam::$account:role/nixda-fis-spike-ec2
+aws iam get-role --role-name nixda-fis-spike-ec2 >/dev/null 2>&1 || log "note: cannot read the role (no iam:GetRole); FIS will tell"
 : > "$state/run.log"
 
 # The key pair, the security group (port 22 only from this host), the launch template.
@@ -99,6 +99,8 @@ ip=$(aws ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].In
 log "instance $id running, $ip"
 for _ in $(seq 1 150); do ssh "${ssh_opts[@]}" "root@$ip" true 2>/dev/null && break; sleep 2; done
 ssh "${ssh_opts[@]}" "root@$ip" 'cat > /root/monitor.sh && chmod +x /root/monitor.sh && systemd-run --unit=s5-monitor /root/monitor.sh' < monitor.sh
+sleep 3
+ssh "${ssh_opts[@]}" "root@$ip" cat /root/s5.log | grep -q 'monitor started' || { log "the monitor does not write"; false; }
 log "SSH ready, monitor started"
 
 # The client: a build of 15 minutes in remote store mode. Each line gets the local time.
@@ -134,7 +136,7 @@ for _ in $(seq 1 240); do
   case $i in terminated*) kill -0 "$client" 2>/dev/null || break ;; esac
   sleep 2
 done
-log "monitor log of the instance:"; cat "$state/monitor.log"
+log "monitor log of the instance:"; cat "$state/monitor.log" 2>/dev/null || echo "(none: read the serial console later)"
 log "client: last tick $(grep ' tick ' "$state/client.log" | tail -1)"; grep -v ' tick ' "$state/client.log" | tail -8
 aws fis get-experiment --id "$exp" --query 'experiment.{start:startTime,end:endTime,state:state,action:actions.interrupt}' --output json
 kill "$client" 2>/dev/null || true
