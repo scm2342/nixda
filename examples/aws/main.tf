@@ -50,6 +50,15 @@ variable "external_coordinator_cidrs" {
   description = "A coordinator outside AWS (connect = public): its addresses may connect to the workers with SSH."
 }
 
+variable "ssh_rule" {
+  type        = bool
+  default     = false
+  description = <<-EOT
+    A coordinator outside AWS with a dynamic address (plans/10 §2.3): nixda keeps the SSH rule of the worker security
+    group at its public address. The policy then allows only this security group.
+  EOT
+}
+
 variable "coordinator_ami" {
   type        = string
   default     = ""
@@ -186,11 +195,22 @@ resource "aws_iam_role" "coordinator" {
 resource "aws_iam_role_policy" "coordinator" {
   name = "nixda-coordinator"
   role = aws_iam_role.coordinator.id
-  policy = templatefile("${path.module}/coordinator-policy.json.tftpl", {
+  policy = jsonencode(merge(local.policy, {
+    Statement = concat(local.policy.Statement, [for s in [{
+      Sid      = "SshRuleOfTheWorkersFromTheAddressOfTheCoordinator"
+      Effect   = "Allow"
+      Action   = ["ec2:AuthorizeSecurityGroupIngress", "ec2:RevokeSecurityGroupIngress"]
+      Resource = aws_security_group.worker.arn
+    }] : s if var.ssh_rule])
+  }))
+}
+
+locals {
+  policy = jsondecode(templatefile("${path.module}/coordinator-policy.json.tftpl", {
     region      = var.region
     account     = data.aws_caller_identity.current.account_id
     coordinator = var.coordinator_id
-  })
+  }))
 }
 
 resource "aws_iam_instance_profile" "coordinator" {
@@ -233,6 +253,7 @@ output "nixos_module" {
         subnetIds        = aws_subnet.public[*].id
         securityGroupIds = [aws_security_group.worker.id]
         connect          = var.coordinator_ami == "" ? "public" : "private"
+        sshRule          = var.ssh_rule ? { securityGroupId = aws_security_group.worker.id } : null
       }
     }
   }

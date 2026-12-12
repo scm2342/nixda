@@ -111,3 +111,14 @@ func TestRequireAnyFeatureCheck(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 }
+
+func TestSSHRuleCheck(t *testing.T) {
+	c := awsConfig()
+	c.Providers.AWS.SSHRule = &SSHRule{}
+	c.Defaults()
+	err := c.Check()
+	if err == nil || !strings.Contains(err.Error(), "sshRule: securityGroupId is empty") ||
+		!strings.Contains(err.Error(), "sshRule needs connect = public") {
+		t.Fatalf("error %v", err)
+	}
+}

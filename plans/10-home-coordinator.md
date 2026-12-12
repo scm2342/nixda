@@ -19,6 +19,8 @@ The user does these actions: the change of the SCP `nixda-services`, the CA, `to
 git.example.org, the lock of the input in `~/nixos`, the deploy of box1.
 
 Status: step a done (2026-12-12): `requireAnyFeature`, `localBuilds.maxJobs`, the VM test `hybrid`.
+Step b done (2026-12-12): `providers.aws.sshRule`, the variable `ssh_rule` of the OpenTofu example, a test of the
+example with a mock of the AWS provider (`tofu test` in the check `aws-example`).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
@@ -62,8 +64,8 @@ Status: step a done (2026-12-12): `requireAnyFeature`, `localBuilds.maxJobs`, th
   port 22 from this address, nixda adds it (description `nixda <coordinator ID>`) and removes the old rules with
   this description.
 - The policy of the coordinator allows `ec2:AuthorizeSecurityGroupIngress` and `ec2:RevokeSecurityGroupIngress`
-  only on this security group (its ARN in the template). The OpenTofu example sets it when the coordinator is outside
-  AWS.
+  only on this security group. The OpenTofu example adds this statement with the variable `ssh_rule`; the template
+  of the policy stays the same for all coordinators. `ec2:DescribeSecurityGroupRules` is in the statement `Read`.
 - A failure of this step is a failure of the launch (back-off, the reason in `nixda status`).
 
 ### 2.4 The flake input (question 21)

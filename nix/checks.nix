@@ -88,6 +88,7 @@
                       subnetIds = [ "subnet-a" ];
                       securityGroupIds = [ "sg-1" ];
                       connect = "public";
+                      sshRule.securityGroupId = "sg-1";
                       environmentFile = "/run/secrets/aws";
                     };
                     pools = [
@@ -111,10 +112,10 @@
             c = sys.config;
           in
           assert c.systemd.services.nixda.serviceConfig.EnvironmentFile == "/run/secrets/aws";
-          pkgs.runCommand "module-aws" { } ''
-            ${config.packages.nixda}/bin/nixda config check --config ${
-              c.environment.etc."nixda/config.json".source
-            } > $out
+          pkgs.runCommand "module-aws" { nativeBuildInputs = [ pkgs.jq ]; } ''
+            cfg=${c.environment.etc."nixda/config.json".source}
+            jq -e '.providers.aws.sshRule == {securityGroupId: "sg-1"}' $cfg
+            ${config.packages.nixda}/bin/nixda config check --config $cfg > $out
           '';
         # The OpenTofu example and the IAM policy of the coordinator (examples/aws/).
         aws-example =
@@ -130,6 +131,7 @@
               export HOME=$TMPDIR TF_IN_AUTOMATION=1
               tofu init -backend=false -input=false
               tofu validate
+              tofu test
               sed -e 's/''${region}/eu-central-1/g' -e 's/''${account}/123456789012/g' -e 's/''${coordinator}/c/g' \
                 coordinator-policy.json.tftpl | jq -e '.Statement | length > 10'
               touch $out

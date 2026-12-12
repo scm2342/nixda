@@ -56,6 +56,12 @@ type EC2 interface {
 		...func(*ec2.Options)) (*ec2.TerminateInstancesOutput, error)
 	DescribeSpotPriceHistory(context.Context, *ec2.DescribeSpotPriceHistoryInput,
 		...func(*ec2.Options)) (*ec2.DescribeSpotPriceHistoryOutput, error)
+	DescribeSecurityGroupRules(context.Context, *ec2.DescribeSecurityGroupRulesInput,
+		...func(*ec2.Options)) (*ec2.DescribeSecurityGroupRulesOutput, error)
+	AuthorizeSecurityGroupIngress(context.Context, *ec2.AuthorizeSecurityGroupIngressInput,
+		...func(*ec2.Options)) (*ec2.AuthorizeSecurityGroupIngressOutput, error)
+	RevokeSecurityGroupIngress(context.Context, *ec2.RevokeSecurityGroupIngressInput,
+		...func(*ec2.Options)) (*ec2.RevokeSecurityGroupIngressOutput, error)
 }
 
 // Provider is the provider aws.
@@ -69,10 +75,14 @@ type Provider struct {
 	Sleep func(context.Context, time.Duration) error
 	// AddressTimeout: the maximum time until a new instance has its address (default 60 s).
 	AddressTimeout time.Duration
+	// PublicAddress returns the public IPv4 address of the coordinator (sshRule; tests: a fake).
+	PublicAddress func(context.Context) (string, error)
 
 	mu        sync.Mutex
 	templates map[string]string // pool → launch template ID
 	images    map[string]cachedImage
+	sshAddr   string // the address of the SSH rule, and the time of the check
+	sshAt     time.Time
 }
 
 type cachedImage struct {
@@ -304,6 +314,9 @@ func (p *Provider) template(ctx context.Context, pool *config.Pool, img types.Im
 // Launch implements provider.Provider.
 func (p *Provider) Launch(ctx context.Context, spec provider.LaunchSpec) (provider.Instance, error) {
 	pool := &spec.Pool
+	if err := p.ensureSSHRule(ctx); err != nil {
+		return provider.Instance{}, err
+	}
 	img, err := p.image(ctx, pool)
 	if err != nil {
 		return provider.Instance{}, err

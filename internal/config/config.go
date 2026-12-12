@@ -138,6 +138,16 @@ type AWS struct {
 	// Connect is the address that the coordinator uses: "private" (default; the coordinator is in the VPC) or
 	// "public" (the coordinator is outside AWS, for example the host of the operator during the development).
 	Connect string `json:"connect,omitempty"`
+	// SSHRule: nixda keeps a rule for SSH from its public address in a security group of the workers (a
+	// coordinator with a dynamic address outside AWS; plans/10 §2.3).
+	SSHRule *SSHRule `json:"sshRule,omitempty"`
+}
+
+// SSHRule is the rule for SSH from the public address of the coordinator.
+type SSHRule struct {
+	SecurityGroupID string `json:"securityGroupId"`
+	// AddressURL returns the public IPv4 address of the coordinator (default https://checkip.amazonaws.com).
+	AddressURL string `json:"addressUrl,omitempty"`
 }
 
 // Static is the provider of fixed hosts.
@@ -289,6 +299,14 @@ func (c *Config) Check() error {
 	if a := c.Providers.AWS; a != nil {
 		if a.Region == "" || len(a.SubnetIDs) == 0 || len(a.SecurityGroupIDs) == 0 {
 			errs = append(errs, errors.New("providers.aws: region, subnetIds and securityGroupIds are necessary"))
+		}
+		if r := a.SSHRule; r != nil {
+			if r.SecurityGroupID == "" {
+				errs = append(errs, errors.New("providers.aws: sshRule: securityGroupId is empty"))
+			}
+			if a.Connect != "public" {
+				errs = append(errs, errors.New("providers.aws: sshRule needs connect = public"))
+			}
 		}
 		if a.Connect != "private" && a.Connect != "public" {
 			errs = append(errs, fmt.Errorf("providers.aws: connect must be private or public, not %q", a.Connect))

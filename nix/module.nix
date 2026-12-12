@@ -123,7 +123,7 @@ let
         static.hosts = cfg.providers.static.hosts;
       }
       // lib.optionalAttrs (cfg.providers.aws != null) {
-        aws = removeAttrs cfg.providers.aws [ "environmentFile" ];
+        aws = lib.filterAttrsRecursive (n: v: v != null) (removeAttrs cfg.providers.aws [ "environmentFile" ]);
       };
     # Without the options of other providers (for example market for a static pool) and without nulls.
     pools = map (
@@ -242,6 +242,25 @@ in
                 The address of a worker for the coordinator: private (the coordinator is in the VPC) or public (the
                 coordinator is outside AWS; the subnets must give public addresses).
               '';
+            };
+            sshRule = mkOption {
+              default = null;
+              description = ''
+                A coordinator outside AWS with a dynamic public address (plans/10 §2.3): before a launch, nixda keeps
+                one rule for SSH from its address in this security group of the workers.
+              '';
+              type = types.nullOr (
+                types.submodule {
+                  options = {
+                    securityGroupId = mkOption { type = types.str; };
+                    addressUrl = mkOption {
+                      type = types.nullOr types.str;
+                      default = null;
+                      description = "A URL that returns the public IPv4 address (default https://checkip.amazonaws.com).";
+                    };
+                  };
+                }
+              );
             };
             environmentFile = mkOption {
               type = types.nullOr types.str;

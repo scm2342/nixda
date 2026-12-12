@@ -40,6 +40,10 @@ type fakeEC2 struct {
 	noAddress   int // the number of DescribeInstances calls without an address
 	terminated  []string
 	calls       map[string]int
+	// The rules of the security group sg-ssh (sshRule, plans/10 §2.3).
+	sgRules      []types.SecurityGroupRule
+	nextRule     int
+	authorizeErr error
 }
 
 func newFake() *fakeEC2 {
