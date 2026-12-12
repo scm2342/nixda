@@ -9,7 +9,7 @@ The coordinator runs only when the user needs it: the user starts it before a ru
 stopped instance costs only its disk. Phase 2b (10) stays: steps a to d are done; steps e and f wait. The change of
 `~/nixos` for box1 was removed at the request of the user (2026-12-12).
 
-Questions 22 to 24 (06) are open.
+Questions 22 and 24 (06) are decided; question 23 is in discussion.
 
 ## 1. Steps
 

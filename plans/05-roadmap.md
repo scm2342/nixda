@@ -83,7 +83,7 @@ Status 2026-12-12: steps a to d of 10 are done. The user removed the change of `
 
 ## Phase 2c: a small EC2 coordinator that the operator stops (release 0.3, next)
 
-The detailed plan is 11. Questions 22 to 24 are open (06).
+The detailed plan is 11. Questions 22 and 24 are decided, 23 is open (06).
 
 - A `t3a.small` coordinator with a small disk; the operator starts it before a run and stops it after.
 - The command `nixda-coordinator` (`up`, `down`, `status`): the instance, the SSH rule of the client, the SSH config.

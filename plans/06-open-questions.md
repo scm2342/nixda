@@ -123,16 +123,14 @@ the decision. Do not renumber the questions.
 
 ## Phase 2c (a small EC2 coordinator, 11)
 
-22. **Which AWS role starts and stops the coordinator?** (11 §2.3) The command `nixda-coordinator` starts and stops
-    the instance and changes the SSH rule of the client. Recommendation: a new permission set `NixdaOperator` with
-    only these permissions (the output `operator_policy` of the OpenTofu example), profile `nixda-operator`. The
-    agent can then also start and stop the coordinator, when the user permits it. Alternative: the profile
-    `nixda-admin` of the user (no new permission set; an administrator login for each start).
+22. ~~**Which AWS role starts and stops the coordinator?** (11 §2.3) Recommendation: a new permission set
+    `NixdaOperator` with only these permissions.~~
+    Decided 2026-12-12: the permission set `NixdaOperator` (the output `operator_policy` of the OpenTofu example),
+    profile `nixda-operator` (11 §2.3).
 23. **How does the coordinator accept SSH from a client with a dynamic address?** (11 §2.2; question 20)
     Recommendation: `nixda-coordinator up` sets the SSH rule of the coordinator security group to the current
-    address of the client. Alternative: port 22 open to all addresses (only keys; the user `nixda` can only speak the
-    Nix protocol), simpler but more attacks on SSH.
-24. **Where is the NixOS configuration of the small coordinator?** (11 §1 step e) Recommendation: a small flake next
-    to the OpenTofu state (the layout of `docs/tutorial-aws.md`), with the keys as files on the instance. The base
-    modules of `~/nixos` (B2 upload, many services) are too much for 2 GiB of memory. Alternative: a host in
-    `~/nixos` (sops, the deploy command of the user).
+    address of the client. Alternative: port 22 open to all addresses. The user asked about a third option: the
+    coordinator joins the Nebula network of the user (magrathea). In discussion (2026-12-12).
+24. ~~**Where is the NixOS configuration of the small coordinator?** (11 §1 step e) Recommendation: a small flake
+    next to the OpenTofu state.~~
+    Decided 2026-12-12: a small flake next to the OpenTofu state, with the keys as files on the instance (11 §1).
