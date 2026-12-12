@@ -360,7 +360,8 @@ ec2_run() {
   tar -C "$vm" -c worker_ed25519 signing.key client_ed25519.pub admin_ed25519.pub runtime.json |
     adm "install -d -m 0700 /var/lib/nixda-e2e && tar -C /var/lib/nixda-e2e -x"
   sys=$(readlink -f "$state/coordinator-ec2")
-  NIX_SSHOPTS="${ssh_base[*]} -i $state/admin_ed25519" nix copy --substitute-on-destination \
+  # root is trusted, but the remote daemon rejected a path with a signature of a key that it does not trust.
+  NIX_SSHOPTS="${ssh_base[*]} -i $state/admin_ed25519" nix copy --no-check-sigs --substitute-on-destination \
     --to "ssh-ng://root@$host" "$sys"
   # shellcheck disable=SC2029
   adm "nix-env -p /nix/var/nix/profiles/system --set $sys && $sys/bin/switch-to-configuration switch" 2>&1 |
