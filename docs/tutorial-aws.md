@@ -1,0 +1,238 @@
+# Tutorial: run nixda on AWS
+
+This tutorial takes you from an empty AWS account to the first build through nixda. You set up the network with
+the OpenTofu example, install the coordinator on an EC2 instance with NixOS, upload the worker image, and send a NixOS
+VM test to nixda. At the end, you see the worker stop after the idle timeout.
+
+Time: about one hour. Cost: well below 1 USD if you destroy everything at the end. The coordinator instance
+(`m8i.large`, on demand) costs about 0.12 USD per hour; a spot worker `m8i.large` about 0.05 USD per hour.
+
+## What you need
+
+- An AWS account and an administrator role for the setup (the OpenTofu example creates an IAM role).
+- An `x86_64-linux` machine with Nix (flakes enabled). It builds the coordinator system and the worker image.
+- OpenTofu (or Terraform) and the AWS CLI. `nix shell nixpkgs#opentofu nixpkgs#awscli2` gives both.
+- Spot capacity for `m8i` in your region (the example uses `eu-central-1`). In a new account, check the service quota
+  "All Standard (A, C, D, H, I, M, R, T, Z) Spot Instance Requests".
+
+In this tutorial, `NIXDA` stands for the flake reference of nixda (for example a path to your clone:
+`git+file:///home/you/src/nixda`).
+
+## 1. The network, the IAM role and the coordinator instance
+
+The OpenTofu example in [`examples/aws/`](../examples/aws/) creates:
+
+- a VPC with one public subnet in each availability zone;
+- a security group for the coordinator (SSH and the binary cache from your networks) and one for the workers (SSH only
+  from the coordinator);
+- an IAM role with the policy of the coordinator
+  ([`coordinator-policy.json.tftpl`](../examples/aws/coordinator-policy.json.tftpl)): the coordinator can only start,
+  tag and terminate instances with its own tag `nixda:coordinator=<ID>`;
+- optionally, the coordinator instance with this role.
+
+Find a NixOS AMI for your region on the [NixOS download page](https://nixos.org/download/#nixos-amazon) (`x86_64`).
+Then:
+
+```sh
+cp -r examples/aws ~/nixda-aws && cd ~/nixda-aws
+tofu init
+tofu apply \
+  -var coordinator_id=nixda \
+  -var coordinator_ami=ami-0123456789abcdef0 \
+  -var coordinator_ssh_key="$(cat ~/.ssh/id_ed25519.pub)" \
+  -var 'client_cidrs=["203.0.113.7/32"]'
+```
+
+- `coordinator_id`: the ID of your coordinator. nixda tags all its resources with it.
+- `client_cidrs`: the networks of your Nix clients. Only they can connect to the coordinator.
+- `coordinator_ssh_key`: your key for `root` on the coordinator.
+
+The outputs are the public address of the coordinator and the options of `services.nixda` for this network:
+
+```
+coordinator_public_ip = "198.51.100.20"
+nixos_module = {
+  coordinatorId = "nixda"
+  providers = { aws = { connect = "private", region = "eu-central-1",
+                        securityGroupIds = ["sg-…"], subnetIds = ["subnet-…", "subnet-…", "subnet-…"] } }
+}
+```
+
+Without `coordinator_ami`, the example makes no instance: then the coordinator runs elsewhere (for example on a server
+at home, with `connect = "public"` and the variable `external_coordinator_cidrs`), and it needs AWS credentials in
+`services.nixda.providers.aws.environmentFile`.
+
+## 2. The keys
+
+The coordinator needs two keys. Make them on your machine and copy them to the coordinator. They are not in the Nix
+store.
+
+```sh
+nix key generate-secret --key-name nixda.example.org-1 > signing.sec   # signs the results
+nix key convert-secret-to-public < signing.sec > signing.pub          # give this one to your users
+ssh-keygen -t ed25519 -N "" -C nixda-workers -f worker-key            # the coordinator logs in to the workers
+
+ssh root@198.51.100.20 install -d -m 0700 /var/lib/nixda-secrets
+scp signing.sec worker-key root@198.51.100.20:/var/lib/nixda-secrets/
+ssh root@198.51.100.20 chmod 0400 /var/lib/nixda-secrets/signing.sec /var/lib/nixda-secrets/worker-key
+```
+
+## 3. The coordinator system
+
+Make a flake for the coordinator. Use the values of the `nixos_module` output and of `worker-key.pub`:
+
+```nix
+# flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.nixda.url = "NIXDA";
+  inputs.nixda.inputs.nixpkgs.follows = "nixpkgs";
+
+  outputs = { nixpkgs, nixda, ... }: {
+    nixosConfigurations.nixda = nixpkgs.lib.nixosSystem {
+      modules = [
+        { nixpkgs.hostPlatform = "x86_64-linux"; }
+        "${nixpkgs}/nixos/modules/virtualisation/amazon-image.nix"
+        nixda.nixosModules.nixda
+        ./coordinator.nix
+      ];
+    };
+  };
+}
+```
+
+```nix
+# coordinator.nix
+{
+  system.stateVersion = "26.05";
+  networking.hostName = "nixda";
+  networking.firewall.allowedTCPPorts = [ 5000 ]; # the binary cache (SSH is open already)
+
+  services.nixda = {
+    enable = true;
+    coordinatorId = "nixda";
+    signingKeyFile = "/var/lib/nixda-secrets/signing.sec";
+    sshKeyFile = "/var/lib/nixda-secrets/worker-key";
+    sshPublicKey = "ssh-ed25519 AAAA… nixda-workers"; # the content of worker-key.pub
+
+    providers.aws = {
+      region = "eu-central-1";
+      subnetIds = [ "subnet-…" "subnet-…" "subnet-…" ];
+      securityGroupIds = [ "sg-…" ];
+      connect = "private"; # the coordinator is in the VPC; credentials come from the instance profile
+    };
+
+    pools = [
+      {
+        name = "kvm";
+        provider = "aws";
+        features = [ "kvm" "nixos-test" "big-parallel" "benchmark" ];
+        instanceTypes = [ "m8i.large" "m8i.xlarge" ]; # spot; AWS selects the best price and capacity
+        imageTag = "worker"; # the newest uploaded image with this label (step 4)
+        maxWorkers = 2;
+        maxJobs = 2; # builds at the same time on one worker
+        idleTimeout = "10m";
+      }
+    ];
+
+    # The cost guards. A launch counts with the largest instance type of its pool.
+    limits = {
+      maxVcpus = 16;
+      maxInstanceHoursPerDay = 10;
+    };
+
+    # The users. They connect as the Unix user nixda; they can only speak the Nix protocol.
+    users.alice.sshKeys = [ "ssh-ed25519 AAAA… alice@laptop" ];
+  };
+}
+```
+
+Deploy it and check it:
+
+```sh
+nixos-rebuild switch --flake .#nixda --target-host root@198.51.100.20
+ssh root@198.51.100.20 nixda config check
+ssh root@198.51.100.20 nixda status
+```
+
+`nixda status` shows the pool `kvm` with zero workers. Do not send builds before step 4: there is no image with the
+label `worker` yet, so no worker can start.
+
+## 4. The worker image
+
+The workers boot from an AMI that nixda prepares: NixOS with the worker service, the dead-man check and nested
+virtualization. Build it on your machine (about 2.5 GB), copy it to the coordinator, and upload it from there with the
+role of the coordinator:
+
+```sh
+nix build NIXDA#worker-image-aws
+nix copy --to ssh://root@198.51.100.20 ./result
+ssh root@198.51.100.20 nixda aws upload-image --label worker "$(readlink -f result)"
+ssh root@198.51.100.20 nixda aws images list
+```
+
+The first upload takes about 10 minutes. It is idempotent: the same image again takes one second. To change the
+workers later, build and upload a new image with the same label; new workers use the newest one. `nixda aws images
+prune` deletes the images that no pool uses.
+
+## 5. The first build
+
+On a client whose key is in `services.nixda.users`, build a NixOS VM test in the store of nixda. The test of the
+nixda repository is a good first build: two VMs and nginx, and it is in no public cache (a test of nixpkgs comes from
+`cache.nixos.org`, and no worker starts):
+
+```sh
+nix build --store ssh-ng://nixda@198.51.100.20 --eval-store auto \
+  NIXDA#legacyPackages.x86_64-linux.e2e.quick
+```
+
+It takes about three minutes, with the start of the workers.
+
+On the coordinator, watch what happens:
+
+```sh
+watch nixda status
+```
+
+A worker starts (state `booting`, then `ready` after about 35 s), runs the build, and the result is signed with your
+key. [Use nixda](using.md) shows the other ways to use it: the remote builder mode and the binary cache.
+
+## 6. Scale to zero
+
+After the idle timeout (`idleTimeout`, 10 minutes here), nixda terminates the worker. `nixda status` then shows zero
+workers, the instance hours of the day and a cost estimate:
+
+```
+instance hours today (UTC): 0.21 (m8i.large 0.21); cost estimate 0.01 USD (spot prices)
+```
+
+If the coordinator itself fails, the workers do not run forever: each worker powers itself off when the heartbeats of
+the coordinator stop (the dead-man check).
+
+## 7. Operation
+
+| Task | Command (on the coordinator) |
+|------|------------------------------|
+| Pools, workers, waiting builds, cost | `nixda status` (`--json` for scripts) |
+| Stop a worker after its builds | `nixda workers drain <worker ID>` |
+| Stop a worker now (its builds move to another worker) | `nixda workers terminate <worker ID>` |
+| Prometheus metrics | `curl http://127.0.0.1:9469/metrics` |
+| The log of the daemon | `journalctl -u nixda` |
+| Debugging with an AI agent | `nixda mcp` (an MCP server on stdio; read only without `--allow-changes`) |
+
+When AWS reclaims a spot worker, nixda gets the notice about two minutes in advance. It stops sending builds to that
+worker and runs its builds again on another worker. The client sees a message like `worker … failed (the worker is
+draining (spot interruption notice …)); building … again on another worker`.
+
+## 8. Remove everything
+
+```sh
+ssh root@198.51.100.20 systemctl stop nixda        # no new workers
+ssh root@198.51.100.20 nixda aws images list       # note the AMIs
+cd ~/nixda-aws && tofu destroy -var coordinator_id=nixda -var coordinator_ami=… -var coordinator_ssh_key=… \
+  -var 'client_cidrs=[…]'
+```
+
+Running workers power off when the daemon stops (the dead-man check), and AWS then terminates them. The launch
+templates, the AMIs and their snapshots of the coordinator stay until you delete them (EC2 console, filter by the tag
+`nixda:coordinator=nixda`). The snapshots of the AMIs cost a little per month.
