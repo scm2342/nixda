@@ -123,7 +123,12 @@ let
         static.hosts = cfg.providers.static.hosts;
       }
       // lib.optionalAttrs (cfg.providers.aws != null) {
-        aws = lib.filterAttrsRecursive (n: v: v != null) (removeAttrs cfg.providers.aws [ "environmentFile" ]);
+        aws = lib.filterAttrsRecursive (n: v: v != null) (
+          removeAttrs cfg.providers.aws [
+            "environmentFile"
+            "rolesAnywhere"
+          ]
+        );
       };
     # Without the options of other providers (for example market for a static pool) and without nulls.
     pools = map (
@@ -152,6 +157,39 @@ let
     localBuilds = cfg.localBuilds.maxJobs > 0;
   }
   // lib.optionalAttrs (cfg.hook.renewInterval != null) { inherit (cfg.hook) renewInterval; };
+
+  # IAM Roles Anywhere (plans/10 §2.2): an AWS config with credential_process. The SDK runs it with sh -c and the
+  # environment of the process: NIXDA_RA_CERT and NIXDA_RA_KEY are the systemd credentials in the service, and the
+  # files in nixda-aws (root).
+  ra = if cfg.providers.aws == null then null else cfg.providers.aws.rolesAnywhere;
+  awsConfigFile = pkgs.writeText "nixda-aws-config" ''
+    [profile nixda]
+    region = ${cfg.providers.aws.region}
+    credential_process = ${lib.getExe' ra.helper "aws_signing_helper"} credential-process --certificate "$NIXDA_RA_CERT" --private-key "$NIXDA_RA_KEY" --trust-anchor-arn ${ra.trustAnchorArn} --profile-arn ${ra.profileArn} --role-arn ${ra.roleArn}
+  '';
+  awsEnv = lib.optionalAttrs (ra != null) {
+    AWS_CONFIG_FILE = "${awsConfigFile}";
+    AWS_PROFILE = "nixda";
+    # Not /root/.aws/credentials: on a host of the operator it can have other keys (for example of a binary cache).
+    AWS_SHARED_CREDENTIALS_FILE = "/dev/null";
+  };
+  # nixda aws … (upload-image, images) with the credentials of the daemon, as root.
+  nixdaAws = pkgs.writeShellApplication {
+    name = "nixda-aws";
+    text = ''
+      ${lib.optionalString (cfg.providers.aws != null && cfg.providers.aws.environmentFile != null) ''
+        set -a
+        # shellcheck disable=SC1091
+        . ${cfg.providers.aws.environmentFile}
+        set +a
+      ''}
+      ${lib.concatStrings (lib.mapAttrsToList (n: v: "export ${n}=${lib.escapeShellArg v}\n") awsEnv)}
+      ${lib.optionalString (ra != null) ''
+        export NIXDA_RA_CERT=${lib.escapeShellArg ra.certificateFile} NIXDA_RA_KEY=${lib.escapeShellArg ra.privateKeyFile}
+      ''}
+      exec ${cfg.package}/bin/nixda aws "$@"
+    '';
+  };
 
   userKeys = lib.concatMap (u: u.sshKeys) (lib.attrValues cfg.users);
   trustedUserKeys = lib.filter (k: k != null) (map (u: u.trustedPublicKey) (lib.attrValues cfg.users));
@@ -262,6 +300,31 @@ in
                 }
               );
             };
+            rolesAnywhere = mkOption {
+              default = null;
+              description = ''
+                IAM Roles Anywhere for a coordinator outside AWS (plans/10 §2.2): aws_signing_helper gets short-term
+                credentials of the coordinator role with a certificate of the operator. Not in the Nix store: the
+                daemon reads the certificate and the key as systemd credentials.
+              '';
+              type = types.nullOr (
+                types.submodule {
+                  options = {
+                    certificateFile = mkOption { type = types.str; };
+                    privateKeyFile = mkOption { type = types.str; };
+                    trustAnchorArn = mkOption { type = types.str; };
+                    profileArn = mkOption { type = types.str; };
+                    roleArn = mkOption { type = types.str; };
+                    helper = mkOption {
+                      type = types.package;
+                      default = pkgs.aws-signing-helper;
+                      defaultText = lib.literalExpression "pkgs.aws-signing-helper";
+                      description = "The package with bin/aws_signing_helper.";
+                    };
+                  };
+                }
+              );
+            };
             environmentFile = mkOption {
               type = types.nullOr types.str;
               default = null;
@@ -356,6 +419,10 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
+        assertion = ra == null || cfg.providers.aws.environmentFile == null;
+        message = "services.nixda.providers.aws: set rolesAnywhere or environmentFile, not both.";
+      }
+      {
         assertion = lib.all (p: p.provider != "aws") cfg.pools || (cfg.providers.aws != null && cfg.sshPublicKey != null);
         message = "services.nixda: a pool of the provider aws needs providers.aws and sshPublicKey.";
       }
@@ -364,7 +431,7 @@ in
         message = "services.nixda: set exactly one of imageId and imageTag in each pool of the provider aws.";
       }
     ];
-    environment.systemPackages = [ cfg.package ];
+    environment.systemPackages = [ cfg.package ] ++ lib.optional (cfg.providers.aws != null) nixdaAws;
     environment.etc."nixda/config.json".source = json.generate "nixda-config.json" daemonConfig;
     environment.etc."nixda/hook.json".source = json.generate "nixda-hook.json" hookConfig;
 
@@ -409,9 +476,21 @@ in
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       restartTriggers = [ config.environment.etc."nixda/config.json".source ];
+      # sh: the AWS SDK runs credential_process with sh -c.
+      path = lib.optional (ra != null) pkgs.bash;
+      environment = awsEnv // lib.optionalAttrs (ra != null) {
+        NIXDA_RA_CERT = "%d/ra-cert";
+        NIXDA_RA_KEY = "%d/ra-key";
+      };
       serviceConfig = {
         ExecStart = "${cfg.package}/bin/nixda serve --config /etc/nixda/config.json";
-        LoadCredential = [ "worker-key:${cfg.sshKeyFile}" ];
+        LoadCredential = [
+          "worker-key:${cfg.sshKeyFile}"
+        ]
+        ++ lib.optionals (ra != null) [
+          "ra-cert:${ra.certificateFile}"
+          "ra-key:${ra.privateKeyFile}"
+        ];
         EnvironmentFile = lib.mkIf (
           cfg.providers.aws != null && cfg.providers.aws.environmentFile != null
         ) cfg.providers.aws.environmentFile;

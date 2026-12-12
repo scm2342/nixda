@@ -59,6 +59,22 @@ variable "ssh_rule" {
   EOT
 }
 
+variable "roles_anywhere_ca" {
+  type        = string
+  default     = ""
+  description = <<-EOT
+    A coordinator outside AWS with IAM Roles Anywhere (plans/10 §2.2): the CA certificate of the operator (PEM). The
+    example then makes a trust anchor and a profile, and the coordinator role trusts the certificates of this CA with
+    the common name roles_anywhere_cn.
+  EOT
+}
+
+variable "roles_anywhere_cn" {
+  type        = string
+  default     = ""
+  description = "The common name of the certificate of the coordinator (default: nixda-<coordinator_id>)."
+}
+
 variable "coordinator_ami" {
   type        = string
   default     = ""
@@ -187,9 +203,45 @@ resource "aws_vpc_security_group_egress_rule" "worker_all" {
 resource "aws_iam_role" "coordinator" {
   name = "nixda-${var.coordinator_id}-coordinator"
   assume_role_policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ec2.amazonaws.com" } }]
+    Version = "2012-10-17"
+    Statement = concat(
+      [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ec2.amazonaws.com" } }],
+      [for a in aws_rolesanywhere_trust_anchor.coordinator : {
+        Effect    = "Allow"
+        Action    = ["sts:AssumeRole", "sts:TagSession", "sts:SetSourceIdentity"]
+        Principal = { Service = "rolesanywhere.amazonaws.com" }
+        Condition = {
+          ArnEquals    = { "aws:SourceArn" = a.arn }
+          StringEquals = { "aws:PrincipalTag/x509Subject/CN" = local.roles_anywhere_cn }
+        }
+      }]
+    )
   })
+}
+
+# IAM Roles Anywhere (plans/10 §2.2): only with roles_anywhere_ca.
+locals {
+  roles_anywhere_cn = var.roles_anywhere_cn != "" ? var.roles_anywhere_cn : "nixda-${var.coordinator_id}"
+}
+
+resource "aws_rolesanywhere_trust_anchor" "coordinator" {
+  count   = var.roles_anywhere_ca == "" ? 0 : 1
+  name    = "nixda-${var.coordinator_id}"
+  enabled = true
+  source {
+    source_type = "CERTIFICATE_BUNDLE"
+    source_data {
+      x509_certificate_data = var.roles_anywhere_ca
+    }
+  }
+}
+
+resource "aws_rolesanywhere_profile" "coordinator" {
+  count            = var.roles_anywhere_ca == "" ? 0 : 1
+  name             = "nixda-${var.coordinator_id}"
+  enabled          = true
+  role_arns        = [aws_iam_role.coordinator.arn]
+  duration_seconds = 3600
 }
 
 resource "aws_iam_role_policy" "coordinator" {
@@ -254,6 +306,12 @@ output "nixos_module" {
         securityGroupIds = [aws_security_group.worker.id]
         connect          = var.coordinator_ami == "" ? "public" : "private"
         sshRule          = var.ssh_rule ? { securityGroupId = aws_security_group.worker.id } : null
+        # And certificateFile, privateKeyFile: the files of the host.
+        rolesAnywhere = var.roles_anywhere_ca == "" ? null : {
+          trustAnchorArn = aws_rolesanywhere_trust_anchor.coordinator[0].arn
+          profileArn     = aws_rolesanywhere_profile.coordinator[0].arn
+          roleArn        = aws_iam_role.coordinator.arn
+        }
       }
     }
   }

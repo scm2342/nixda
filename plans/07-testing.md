@@ -13,7 +13,7 @@
 
 The provider `static` uses test nodes as workers. The tests:
 
-Five VM tests (`nix/tests/`, the checks `basic`, `worker-lost`, `dead-man`, `aws-worker`, `hybrid`). The test `basic` has subtests:
+Six VM tests (`nix/tests/`, the checks `basic`, `worker-lost`, `dead-man`, `aws-worker`, `hybrid`, `roles-anywhere`). The test `basic` has subtests:
 
 | Test | Content |
 |------|---------|
@@ -25,6 +25,7 @@ Five VM tests (`nix/tests/`, the checks `basic`, `worker-lost`, `dead-man`, `aws
 | `worker-lost` | A worker stops during a build. The build completes on the other worker; the client sees no failure, but a message about the move. |
 | `dead-man` | The worker stays up with the heartbeats. The daemon stops; the worker shuts itself down after the heartbeat age. |
 | `hybrid` | A hybrid host (10 §2.1): a build without a feature of `requireAnyFeature` stays on the coordinator; a build with `kvm` goes to the worker; without the daemon, the host builds everything. |
+| `roles-anywhere` | IAM Roles Anywhere (10 §2.2) with a fake `aws_signing_helper`: the hardened daemon runs the `credential_process` with the certificate and the key as systemd credentials; `nixda-aws` runs it as root. |
 | `aws-worker` | A cloud worker gets its boot data from a fake metadata service (IMDSv2): host key, key of the coordinator, `max-jobs`, dead-man settings. A build runs on it. A spot notice of the metadata service drains the worker (09 §2.2). |
 
 The isolation test uses `runuser -u nixbld1 curl`, not a fixed-output derivation: the nftables rule matches the group

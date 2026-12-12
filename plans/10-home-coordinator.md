@@ -21,6 +21,8 @@ git.example.org, the lock of the input in `~/nixos`, the deploy of box1.
 Status: step a done (2026-12-12): `requireAnyFeature`, `localBuilds.maxJobs`, the VM test `hybrid`.
 Step b done (2026-12-12): `providers.aws.sshRule`, the variable `ssh_rule` of the OpenTofu example, a test of the
 example with a mock of the AWS provider (`tofu test` in the check `aws-example`).
+Step c done (2026-12-12): `providers.aws.rolesAnywhere`, the wrapper `nixda-aws`, the variables `roles_anywhere_ca`
+and `roles_anywhere_cn` of the OpenTofu example, the VM test `roles-anywhere` (a fake `aws_signing_helper`).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
@@ -49,10 +51,12 @@ example with a mock of the AWS provider (`tofu test` in the check `aws-example`)
   The CA key stays offline. The certificate and its key go to the host (sops in `~/nixos`).
 - The OpenTofu example gets the variable `roles_anywhere_ca` (the CA certificate, PEM). With the variable, it makes
   a trust anchor, a profile and a trust policy of the coordinator role for `rolesanywhere.amazonaws.com`. The trust
-  policy requires the common name of the certificate (`aws:PrincipalTag/x509Subject/CN`).
+  policy requires the trust anchor (`aws:SourceArn`) and the common name of the certificate
+  (`aws:PrincipalTag/x509Subject/CN`, default `nixda-<coordinator ID>`).
 - `services.nixda.providers.aws.rolesAnywhere` (certificate file, key file, ARNs of the trust anchor, the profile
   and the role) makes an AWS config file with `credential_process` (`aws_signing_helper`, nixpkgs). The daemon gets
-  the certificate and the key as systemd credentials. The session duration is 1 hour; the SDK renews it.
+  the certificate and the key as systemd credentials. The session duration is 1 hour; the SDK renews it. The SDK
+  runs `credential_process` with `sh -c`: the variables `NIXDA_RA_CERT` and `NIXDA_RA_KEY` give the paths.
 - A wrapper `nixda-aws` runs `nixda aws …` with the same AWS config (for `upload-image`). It does not use
   `/root/.aws/credentials`: on the hosts of the user, that file has the B2 key of the binary cache.
 - The user adds `rolesanywhere:*` to the SCP `nixda-services`. The SCP against IAM users stays.
