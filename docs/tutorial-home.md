@@ -1,0 +1,183 @@
+# Tutorial: a coordinator at home (hybrid host)
+
+This tutorial makes a NixOS host outside AWS a nixda coordinator, for example a home server. The workers still run on
+EC2, but only when they are needed: the host builds the small things itself, and sends the heavy builds (NixOS VM
+tests, large packages, everything that you mark) to spot instances.
+
+Compared with a coordinator on EC2 ([the AWS tutorial](tutorial-aws.md)):
+
+- No coordinator instance: no cost when nothing builds.
+- The host keeps building for itself (`localBuilds.maxJobs`). Builds for other systems (binfmt) stay local too.
+- AWS credentials come from **IAM Roles Anywhere**: a certificate on the host, no long-lived AWS access key.
+- The host has a dynamic public address: nixda keeps the SSH rule of the workers at the current address.
+
+What you need: everything from [the AWS tutorial](tutorial-aws.md#what-you-need), a NixOS host with a flake, and
+`openssl`. If your AWS organization restricts services with an SCP, it must allow `rolesanywhere:*`.
+
+## 1. A CA and a certificate
+
+IAM Roles Anywhere trusts the certificates of a CA that you register. A self-made CA is enough and costs nothing.
+Keep the CA key offline; only the certificate of the coordinator and its key go to the host.
+
+```sh
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ca.key
+openssl req -x509 -new -key ca.key -sha256 -days 3650 -subj "/CN=nixda CA" -out ca.crt \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out coordinator.key
+openssl req -new -key coordinator.key -subj "/CN=nixda-home" -out coordinator.csr
+openssl x509 -req -in coordinator.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 -sha256 \
+  -out coordinator.crt -extfile <(printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n')
+```
+
+The common name `nixda-home` must be `nixda-<coordinator ID>` (or set `roles_anywhere_cn`): the role trusts only
+certificates with this name. Renew the certificate before it expires (here: one year).
+
+## 2. The network, the role and the trust anchor
+
+Apply the OpenTofu example without a coordinator instance:
+
+```sh
+cp -r examples/aws ~/nixda-aws && cd ~/nixda-aws
+tofu init
+tofu apply \
+  -var coordinator_id=home \
+  -var ssh_rule=true \
+  -var roles_anywhere_ca="$(cat ca.crt)" \
+  -var 'client_cidrs=[]'
+```
+
+- Without `coordinator_ami`, the example makes no coordinator instance, and the workers get public addresses
+  (`connect = "public"`).
+- `ssh_rule=true` allows the coordinator to change one thing: the SSH rule of the worker security group.
+- `roles_anywhere_ca` makes a trust anchor and a profile, and lets the role trust your certificate.
+
+The output `nixos_module` has the values for step 4: the subnets, the security group, `sshRule` and the three ARNs
+of `rolesAnywhere`.
+
+## 3. The files on the host
+
+The host needs four secret files. Use your secret management (sops-nix, agenix) or copy them by hand; they must not
+go into the Nix store.
+
+| File | What | Make it with |
+|------|------|--------------|
+| `signing.sec` | signs the results | `nix key generate-secret --key-name nixda-home-1` |
+| `worker-key` | SSH from the coordinator to the workers | `ssh-keygen -t ed25519 -N "" -f worker-key` |
+| `coordinator.crt`, `coordinator.key` | IAM Roles Anywhere | step 1 |
+
+Owner root, mode 0400. The tutorial uses `/var/lib/nixda-secrets/`.
+
+## 4. The coordinator
+
+Add nixda as a flake input of your host configuration (`inputs.nixda.url = "NIXDA"`, with
+`inputs.nixda.inputs.nixpkgs.follows = "nixpkgs"`), import `nixda.nixosModules.nixda`, and add a module like
+[`examples/home/coordinator.nix`](../examples/home/coordinator.nix):
+
+```nix
+# nixda.nix
+{
+  networking.firewall.allowedTCPPorts = [ 5000 ]; # the binary cache (SSH is open already)
+
+  services.nixda = {
+    enable = true;
+    coordinatorId = "home";
+    signingKeyFile = "/var/lib/nixda-secrets/signing.sec";
+    sshKeyFile = "/var/lib/nixda-secrets/worker-key";
+    sshPublicKey = "ssh-ed25519 AAAA… nixda-workers"; # the content of worker-key.pub
+
+    # The host builds what no pool takes: small builds, other systems (binfmt). Also all builds when nixda stops.
+    localBuilds.maxJobs = 2;
+
+    providers.aws = {
+      region = "eu-central-1";
+      subnetIds = [ "subnet-…" "subnet-…" "subnet-…" ];
+      securityGroupIds = [ "sg-…" ];
+      connect = "public"; # the coordinator is outside the VPC: the workers get public addresses
+      sshRule.securityGroupId = "sg-…"; # the SSH rule of the workers follows the address of your home connection
+      rolesAnywhere = {
+        certificateFile = "/var/lib/nixda-secrets/coordinator.crt";
+        privateKeyFile = "/var/lib/nixda-secrets/coordinator.key";
+        trustAnchorArn = "arn:aws:rolesanywhere:eu-central-1:…:trust-anchor/…";
+        profileArn = "arn:aws:rolesanywhere:eu-central-1:…:profile/…";
+        roleArn = "arn:aws:iam::…:role/nixda-home-coordinator";
+      };
+    };
+
+    pools = [
+      {
+        name = "kvm";
+        provider = "aws";
+        features = [ "kvm" "nixos-test" "big-parallel" "benchmark" "cloud" ];
+        # Only these builds go to EC2: NixOS VM tests, large packages, and derivations that ask for "cloud".
+        requireAnyFeature = [ "kvm" "nixos-test" "big-parallel" "cloud" ];
+        instanceTypes = [ "m8i.large" "m8i.xlarge" ];
+        imageTag = "worker";
+        maxWorkers = 2;
+        maxJobs = 2;
+        idleTimeout = "10m";
+      }
+    ];
+
+    limits = {
+      maxVcpus = 16;
+      maxInstanceHoursPerDay = 10;
+    };
+
+    users.alice.sshKeys = [ "ssh-ed25519 AAAA… alice@laptop" ];
+  };
+}
+```
+
+What goes to EC2 is the rule of `requireAnyFeature`: a build goes to the pool only if it requires one of these
+features. NixOS VM tests require `nixos-test` (and often `kvm`); large nixpkgs packages require `big-parallel`.
+Everything else stays on the host. `cloud` is a feature that only exists for you: see step 6.
+
+Deploy the host. Then, on the host:
+
+```sh
+nixda config check
+nixda status
+```
+
+## 5. The worker image
+
+Upload the image with the credentials of the daemon. `nixda-aws` is `nixda aws …` with the same Roles Anywhere
+setup as the service:
+
+```sh
+nix build NIXDA#worker-image-aws
+nixda-aws upload-image --label worker "$(readlink -f result)"
+nixda-aws images list
+```
+
+The upload goes through your home connection: 2.5 GB, about 10 minutes or more.
+
+## 6. Use it
+
+The users connect as described in [Use nixda](using.md). On the host itself, and for its other users, nothing
+changes: the Nix daemon decides for each build. A NixOS VM test goes to EC2:
+
+```sh
+nix build NIXDA#legacyPackages.x86_64-linux.e2e.quick
+```
+
+To send one of your own derivations to EC2, require the feature `cloud`:
+
+```nix
+myBigBuild.overrideAttrs (old: {
+  requiredSystemFeatures = (old.requiredSystemFeatures or [ ]) ++ [ "cloud" ];
+})
+```
+
+The feature changes the derivation, so its output path changes too. There is no switch for one command: the Nix
+daemon does not tell nixda which client asked for a build.
+
+On the host, `journalctl -u nixda` shows the launches and the SSH rule (`the SSH rule of the workers follows the
+public address`). When the nixda daemon does not run, the host builds everything itself; the journal of
+`nix-daemon` shows `the builds run on this host`.
+
+## 7. Remove it
+
+Set `services.nixda.enable = false` and deploy, then `tofu destroy` with the same variables. As in the AWS tutorial,
+the AMIs and their snapshots stay until you delete them (tag `nixda:coordinator=home`).

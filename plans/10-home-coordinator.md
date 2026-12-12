@@ -23,6 +23,7 @@ Step b done (2026-12-12): `providers.aws.sshRule`, the variable `ssh_rule` of th
 example with a mock of the AWS provider (`tofu test` in the check `aws-example`).
 Step c done (2026-12-12): `providers.aws.rolesAnywhere`, the wrapper `nixda-aws`, the variables `roles_anywhere_ca`
 and `roles_anywhere_cn` of the OpenTofu example, the VM test `roles-anywhere` (a fake `aws_signing_helper`).
+Step d done (2026-12-12): `docs/tutorial-home.md`, `examples/home/coordinator.nix`, the check `tutorial-home`.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 

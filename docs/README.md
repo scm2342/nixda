@@ -3,6 +3,7 @@
 | File | Content |
 |------|---------|
 | `tutorial-aws.md` | tutorial for the operator: nixda on AWS, from an empty account to the first build |
+| `tutorial-home.md` | tutorial for the operator: a coordinator at home (hybrid host, IAM Roles Anywhere) |
 | `using.md` | guide for the users: remote store, remote builder, cache, messages |
 | `nixda.odp` | concept presentation (LibreOffice Impress) |
 | `nixda.pdf` | PDF of the presentation |

@@ -21,6 +21,9 @@ where a mistake is cheap, and set the cost limits.
   `ssh-ng://` or over HTTP (a binary cache on port 5000).
 - **Spot interruptions are not failures.** When AWS reclaims a spot worker, nixda runs the build again on another
   worker. The client sees a message, not an error.
+- **A coordinator on EC2 or at home.** The coordinator can be an EC2 instance or a NixOS host of yours (a hybrid
+  host: it builds the small things itself and sends only the selected builds to EC2; IAM Roles Anywhere instead of
+  long-lived AWS keys).
 - **Cost guards.** Limits on workers, vCPUs and instance hours per day. A dead-man check on each worker: a worker that
   loses its coordinator powers itself off. `nixda status` shows the instance hours and a cost estimate.
 
@@ -45,6 +48,7 @@ or `darwin` builds, other clouds than AWS (not yet).
 | Document | For whom |
 |----------|----------|
 | [Tutorial: run nixda on AWS](docs/tutorial-aws.md) | The operator: from an empty AWS account to the first build |
+| [Tutorial: a coordinator at home](docs/tutorial-home.md) | The operator: a NixOS host outside AWS that sends only the heavy builds to EC2 |
 | [Use nixda](docs/using.md) | The users: the Nix settings for the remote store, the remote builder and the cache |
 | [Presentation](docs/nixda.pdf) | An overview in slides (architecture, security, roadmap) |
 | [The design](plans/README.md) | Contributors: the concept, the architecture, the decisions (`adr/`) |
