@@ -36,8 +36,9 @@ Step g done (2026-12-11): the metrics, the cost estimate, the MCP tools `metrics
 Step h done (2026-12-11): the module options for AWS, `examples/aws/` (the IAM policy, the OpenTofu example), the
 checks `module-aws` and `aws-example`, `nixda config check` (§2.6, §2.7). Next: step i, with the user (§3).
 Step i, the harness done (2026-12-11): `aws-e2e`, the development coordinator, the check `aws-e2e` (§3.1).
-Step i, the level C test with the local coordinator passed (2026-12-11, §3.2). Next: the run with an EC2 coordinator
-from the OpenTofu example (the user applies it with an administrator role, question 17).
+Step i, the level C test with the local coordinator passed (2026-12-11, §3.2).
+Step i done (2026-12-12): the exit test with an EC2 coordinator from the OpenTofu example passed (§3.4). Phase 2 is
+done. The release 0.2 waits for the user (tag and push).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-11)
 
@@ -289,6 +290,27 @@ Run 3 (steps 0 to 5 of §3, with the local coordinator):
 - The cleanup stops the daemon and deletes the workers and the launch template; the operator then runs
   `tofu destroy`.
 - Cost estimate: below 0.50 USD (the coordinator `m8i.large` on demand for about one hour, the workers, FIS).
+
+### 3.4 Results of the exit test with the EC2 coordinator (2026-12-12)
+
+| Run | Result | Cause and fix |
+|-----|--------|---------------|
+| 1 | Stop at step 0, no AWS resource made | The SSO token of `nixda-agent` was expired. The AWS CLI used cached role credentials, but the Go SDK of nixda must refresh the token and cannot write `~/.aws/sso/cache` in the agent sandbox. Fix: `aws-e2e` checks the expiry of the token before the run (at least 45 minutes; a new token lasts 60 minutes). |
+| 2 | Fail at the copy of the system | The daemon of the instance rejected a path with a signature of a key that it does not trust, although the SSH user is root. Fix: `nix copy --no-check-sigs`. |
+| 3 | Pass | - |
+
+Run 3:
+
+- The copy of the system and the switch: the coordinator is ready after 27 s (most paths come from the public cache
+  with `--substitute-on-destination`).
+- `quick`: 142 s with the start of the workers from zero. The result has the signature of the coordinator.
+- `long`: FIS sends the spot notice; the client gets the message about the move; the build succeeds on another
+  worker (494 s in total).
+- The workers have private addresses (`connect = private`); the coordinator uses the instance profile.
+- 304 s after the last build, no worker runs. `nixda status`: 0.34 instance hours, cost estimate 0.02 USD.
+- The end check after the cleanup and after `tofu destroy` finds nothing of the coordinator `nixda-dev` and no
+  resource with the tag `nixda:infra`.
+- The cost of the three runs and of the coordinator instance: below 0.50 USD.
 
 ## 4. Risks
 

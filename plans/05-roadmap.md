@@ -53,7 +53,10 @@ Status 2026-12-11: the steps a to f of 08 are done. The exit test passes (the VM
 - Exit test: a client builds through a coordinator on two static workers in a VM test. A worker fails during a
   build, and the build completes on the other worker.
 
-## Phase 2: AWS on demand (release 0.2, next)
+## Phase 2: AWS on demand (release 0.2, done)
+
+Status 2026-12-12: the steps a to i of 09 are done. The exit test passes on AWS with an EC2 coordinator (09 §3.4).
+The release 0.2 waits for the user (tag and push).
 
 The detailed plan is 09. Questions 12 to 15 are decided (06).
 

@@ -13,7 +13,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
-DATE = "2026-12-11"
+DATE = "2026-12-12"
 FONT = "Liberation Sans"
 MONO = "Liberation Mono"
 
@@ -664,8 +664,8 @@ phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spik
            "ready.", TEAL_LIGHT, TEAL),
           ("Phase 1 – 0.1", "The core without a cloud", "Done: nixda serve, build-hook (proxy, replay), worker, "
            "status; provider static; NixOS modules; VM tests basic, worker-lost, dead-man.", SAND_LIGHT, AMBER),
-          ("Phase 2 – 0.2", "AWS on demand", "In work: provider aws, worker on AWS, image upload, cost guards, "
-           "metrics, nixda mcp done; test on AWS passed (FIS); next the EC2 coordinator.", TEAL_LIGHT, TEAL),
+          ("Phase 2 – 0.2", "AWS on demand", "Done: provider aws, worker on AWS, image upload, cost guards, "
+           "metrics, nixda mcp; exit test on AWS passed (EC2 coordinator, FIS).", SAND_LIGHT, AMBER),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
            "coordinator on Kubernetes.", GREY_LIGHT, GREY)]
 for i, (p, t, d, f, l) in enumerate(phases):
@@ -683,15 +683,15 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
-    "Phase 2 (plan 09), steps a–h: boot data and host keys, nixda mcp, provider aws (fake EC2 tests), "
+    "Phase 2 (plan 09), steps a–i: boot data and host keys, nixda mcp, provider aws (fake EC2 tests), "
     "the worker on AWS (VM test with a fake metadata service), image upload, cost guards, metrics, module and OpenTofu example",
-    "Level C test on AWS passed (local coordinator): start from zero, workers ready in 30–36 s, signed "
-    "result, FIS notice → the build moves, idle → zero workers, nothing remains; cost < 0.30 USD",
+    "Exit test on AWS passed (local VM and EC2 coordinator): start from zero, signed result, FIS notice → "
+    "the build moves, idle → zero workers, nothing remains; cost < 1 USD",
 ], size=16)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
-    "Phase 2 (AWS on demand, plan 09), step i:",
-    (1, "the exit test with an EC2 coordinator (OpenTofu example, you apply it)"),
+    "Release 0.2 (you: tag and push)",
+    "Phase 3: you decide the order (remote builder mode if necessary, ideas)",
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",
     "The internal hook protocol of Nix changes → pinned Nix, VM tests",
