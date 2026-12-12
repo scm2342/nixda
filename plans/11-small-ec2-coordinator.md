@@ -25,6 +25,9 @@ Questions 22 to 24 (06) are decided.
 Status: steps a and c done (2026-12-12): the variables `coordinator_volume_size` and `coordinator_cpu_credits`, the
 tag `nixda:coordinator-instance`, the outputs `coordinator_instance_id` and `operator_policy`, the test run `small`
 of the OpenTofu example.
+Step b done (2026-12-12): the package `nixda-coordinator` (`nix/coordinator/`), the check `nixda-coordinator` (a fake
+`aws` and a fake `ssh`). `down` also terminates the idle workers before the stop: else they run until the dead-man
+check stops them.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
@@ -52,7 +55,7 @@ instance by the tag `Name = nixda-<coordinator ID>-coordinator` (the OpenTofu ex
 | Command | Function |
 |---------|----------|
 | `up` | Starts the instance and waits until `nixda status` answers through SSH (`nixda-root`, the address in the Nebula network, §2.6). The time limit is 5 minutes. |
-| `down` | Reads `nixda status --json` (as `nixda-root`). If builds run or wait, it stops (the option `--force` continues). Stops the instance. Running workers power off through the dead-man check (02 §6). |
+| `down` | Reads `nixda status --json` (as `nixda-root`). If builds run or wait, it stops (the option `--force` continues). Terminates the workers (`nixda workers terminate`) and stops the instance. Running workers power off through the dead-man check (02 §6). |
 | `status` | The state of the instance, its address, and `nixda status` when it runs. |
 
 - The SSH config of the client does not change (§2.6): `Host nixda` (user `nixda`) and `Host nixda-root` (user

@@ -6,6 +6,7 @@
   maximum lifetime, back-off, fallback types, the comparison with the cloud after a restart (orphans).
 - The build hook protocol (parser and answers), with a fuzz target.
 - Boot data: encoding, limits.
+- `nixda-coordinator` (11 §2.2) with a fake `aws` and a fake `ssh` (the check `nixda-coordinator`).
 - The AWS provider against a fake EC2 endpoint (the SDK permits an own endpoint): the parameters of `RunInstances`
   (03 §2), the tags, the errors for capacity.
 

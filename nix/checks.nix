@@ -214,6 +214,20 @@
               ${config.packages.nixda}/bin/nixda config check --config config-ec2.json
               touch $out
             '';
+        # nixda-coordinator (plans/11 §2.2) with a fake aws and a fake ssh.
+        nixda-coordinator =
+          pkgs.runCommand "nixda-coordinator"
+            {
+              nativeBuildInputs = [
+                pkgs.shellcheck
+                pkgs.jq
+              ];
+            }
+            ''
+              shellcheck ${./coordinator/nixda-coordinator.sh} ${./coordinator/test.sh}
+              bash ${./coordinator/test.sh} ${./coordinator/nixda-coordinator.sh}
+              touch $out
+            '';
         gofmt = goCheck "gofmt" [ ] ''
           bad=$(gofmt -l cmd internal)
           if [ -n "$bad" ]; then echo "not formatted: $bad"; exit 1; fi
