@@ -79,7 +79,9 @@ ssh root@198.51.100.20 chmod 0400 /var/lib/nixda-secrets/signing.sec /var/lib/ni
 
 ## 3. The coordinator system
 
-Make a flake for the coordinator. Use the values of the `nixos_module` output and of `worker-key.pub`:
+Make a flake for the coordinator. `coordinator.nix` is also in
+[`examples/aws/coordinator.nix`](../examples/aws/coordinator.nix): copy it, and replace the values with `…` by the
+values of the `nixos_module` output and of `worker-key.pub`.
 
 ```nix
 # flake.nix

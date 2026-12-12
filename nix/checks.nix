@@ -133,6 +133,40 @@
                 coordinator-policy.json.tftpl | jq -e '.Statement | length > 10'
               touch $out
             '';
+        # The coordinator of docs/tutorial-aws.md: the code block of the tutorial is examples/aws/coordinator.nix,
+        # the system with amazon-image.nix evaluates, and nixda accepts its config.json (with a real public key).
+        tutorial-aws =
+          let
+            sys = inputs.nixpkgs.lib.nixosSystem {
+              modules = [
+                { nixpkgs.hostPlatform = "x86_64-linux"; }
+                "${inputs.nixpkgs}/nixos/modules/virtualisation/amazon-image.nix"
+                self.nixosModules.nixda
+                ../examples/aws/coordinator.nix
+              ];
+            };
+            c = sys.config;
+          in
+          assert c.services.nixda.pools != [ ];
+          assert builtins.elem 5000 c.networking.firewall.allowedTCPPorts;
+          pkgs.runCommand "tutorial-aws"
+            {
+              nativeBuildInputs = [
+                pkgs.jq
+                pkgs.openssh
+              ];
+            }
+            ''
+              awk '/^# coordinator.nix/,/^```$/' ${../docs/tutorial-aws.md} | sed '1d;$d' > block.nix
+              grep -v '^#' ${../examples/aws/coordinator.nix} > file.nix
+              diff -u file.nix block.nix
+              echo ${builtins.unsafeDiscardStringContext c.system.build.toplevel.drvPath}
+              ssh-keygen -q -t ed25519 -N "" -f key
+              jq --arg key "$(cat key.pub)" '.sshPublicKey = $key' \
+                ${c.environment.etc."nixda/config.json".source} > config.json
+              ${config.packages.nixda}/bin/nixda config check --config config.json
+              touch $out
+            '';
         # The level C harness (plans/09 §3): shellcheck, and the config of the development coordinator with
         # placeholder values of a run.
         aws-e2e =
