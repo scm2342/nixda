@@ -13,7 +13,8 @@
 
 The provider `static` uses test nodes as workers. The tests:
 
-Six VM tests (`nix/tests/`, the checks `basic`, `worker-lost`, `dead-man`, `aws-worker`, `hybrid`, `roles-anywhere`). The test `basic` has subtests:
+Six VM tests (`nix/tests/`, the checks `basic`, `worker-lost`, `dead-man`, `aws-worker`, `hybrid`,
+`roles-anywhere`). The test `basic` has subtests:
 
 | Test | Content |
 |------|---------|
