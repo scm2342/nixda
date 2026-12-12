@@ -30,6 +30,10 @@ Step b done (2026-12-12): the package `nixda-coordinator` (`nix/coordinator/`), 
 check stops them.
 Step d done (2026-12-12): `docs/tutorial-aws.md` §8, the README. The check `tutorial-aws` waits (the user asked for
 no heavy tests now; it evaluates a NixOS system).
+Step e prepared (2026-12-12) in `~/nixda-aws` (not in git): `tofu/` (the example and `terraform.tfvars`),
+`coordinator/` (a flake with the inputs nixda and magrathea from gitea, the minimal package `magrathea-agent`, the
+declarative join with `joinFile`), `README.md` (the steps of the user). Not evaluated yet: the lock needs the network,
+and the evaluation waits for the go of the user (no heavy tests now).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
