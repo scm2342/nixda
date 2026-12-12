@@ -15,6 +15,7 @@ starts the machines when builds come in, and it stops them when they are done.
 | [08-phase-1.md](08-phase-1.md) | Phase 1: the steps, the technical defaults, the API between the hook and the daemon, the dead-man check |
 | [09-phase-2.md](09-phase-2.md) | Phase 2: the steps, the technical defaults (launch, worker on AWS, images, cost guards, metrics, MCP, IAM), the exit test |
 | [10-home-coordinator.md](10-home-coordinator.md) | Phase 2b: a coordinator outside AWS (hybrid host, IAM Roles Anywhere, dynamic address) |
+| [11-small-ec2-coordinator.md](11-small-ec2-coordinator.md) | Phase 2c: a small EC2 coordinator that the operator stops and starts (`nixda-coordinator`) |
 
 Decisions are in [`../adr/`](../adr/README.md). Ideas for a later time are in [`../ideas/`](../ideas/README.md).
 Rules for agents are in [`../AGENTS.md`](../AGENTS.md).

@@ -71,13 +71,23 @@ The detailed plan is 09. Questions 12 to 15 are decided (06).
 - Exit test (level C, on the account of the operator): a NixOS VM test of a real project builds through nixda from
   zero workers. After the idle timeout, no instance runs. A forced spot interruption (FIS) does not fail the build.
 
-## Phase 2b: a coordinator outside AWS (release 0.3, next)
+## Phase 2b: a coordinator outside AWS (release 0.3, steps e and f wait)
 
 The detailed plan is 10. Questions 18 to 21 are decided (06).
 
 - The hybrid host: the host builds for itself; only the selected builds go to EC2.
 - IAM Roles Anywhere for the credentials; the SSH rule of the workers follows a dynamic address.
 - The home server box1 of the user is the first coordinator outside AWS.
+
+Status 2026-12-12: steps a to d of 10 are done. The user removed the change of `~/nixos` (step e); Phase 2c is first.
+
+## Phase 2c: a small EC2 coordinator that the operator stops (release 0.3, next)
+
+The detailed plan is 11. Questions 22 to 24 are open (06).
+
+- A `t3a.small` coordinator with a small disk; the operator starts it before a run and stops it after.
+- The command `nixda-coordinator` (`up`, `down`, `status`): the instance, the SSH rule of the client, the SSH config.
+- The first project: the checks of magrathea (remote store mode).
 
 ## Phase 3: the remote builder mode and more (no release set)
 

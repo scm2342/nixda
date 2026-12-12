@@ -27,7 +27,8 @@ Step d done (2026-12-12): `docs/tutorial-home.md`, `examples/home/coordinator.ni
 Step e prepared (2026-12-12), not committed in `~/nixos`: the input `nixda`, `hosts/box1/nixda.nix` (sops
 secrets, values TODO from the output of OpenTofu). box1 evaluates offline with the local nixda
 (`--override-input`); the package builds with nixpkgs 26.11. The first evaluation found a fault of the module
-(`max-jobs` of the base module of the user; fixed). Next: the actions of the user (§1).
+(`max-jobs` of the base module of the user; fixed). The user removed this change (2026-12-12): Phase 2c (11) is
+first. A copy is in `examples/home/coordinator.nix` (without the values of the user). Steps e and f wait.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 

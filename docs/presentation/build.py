@@ -666,22 +666,24 @@ phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spik
            "status; provider static; NixOS modules; VM tests basic, worker-lost, dead-man.", SAND_LIGHT, AMBER),
           ("Phase 2 – 0.2", "AWS on demand", "Done: provider aws, worker on AWS, image upload, cost guards, "
            "metrics, nixda mcp; exit test on AWS passed (EC2 coordinator, FIS).", SAND_LIGHT, AMBER),
-          ("Phase 2b – 0.3", "Coordinator at home", "In work: hybrid host (requireAnyFeature, local builds), "
-           "IAM Roles Anywhere, SSH rule follows a dynamic address; next: box1.", TEAL_LIGHT, TEAL),
+          ("Phase 2b – 0.3", "Coordinator at home", "Steps a–d done: hybrid host (requireAnyFeature, local "
+           "builds), IAM Roles Anywhere, SSH rule follows a dynamic address; box1 waits.", SAND_LIGHT, AMBER),
+          ("Phase 2c – 0.3", "Small EC2 coordinator", "Next: t3a.small that you stop and start "
+           "(nixda-coordinator up/down); first project: the checks of magrathea.", TEAL_LIGHT, TEAL),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
            "coordinator on Kubernetes.", GREY_LIGHT, GREY)]
 for i, (p, t, d, f, l) in enumerate(phases):
-    y = BODY_TOP + I(0.05 + 1.08 * i)
-    box(s, MARGIN, y, I(2.4), I(0.95), [p, t], fill=l, line=l, size=15, color=INK if l == AMBER else WHITE)
-    box(s, MARGIN + I(2.6), y, I(9.5), I(0.95), [d], fill=f, line=l, size=15, bold_first=False,
+    y = BODY_TOP + I(0.05 + 0.92 * i)
+    box(s, MARGIN, y, I(2.4), I(0.82), [p, t], fill=l, line=l, size=14, color=INK if l == AMBER else WHITE)
+    box(s, MARGIN + I(2.6), y, I(9.5), I(0.82), [d], fill=f, line=l, size=14, bold_first=False,
         align=PP_ALIGN.LEFT)
 
 # 21 Current state and next steps
 s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
-    "Concept: plans 01 to 10, ADR-0001 to ADR-0010, ideas 0001 to 0007",
-    "Questions 1 to 21 decided; spikes S-1 to S-5 done",
+    "Concept: plans 01 to 11, ADR-0001 to ADR-0010, ideas 0001 to 0008",
+    "Questions 1 to 21 decided, 22 to 24 open; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
@@ -695,8 +697,9 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
     "Release 0.2 (you: tag and push)",
-    "Phase 2b: box1 as coordinator – your steps: push to gitea, SCP, CA, tofu apply, secrets, deploy; "
-    "then the first build on AWS",
+    "Phase 2c (plan 11): questions 22 to 24; then the OpenTofu variables, nixda-coordinator up/down/status, "
+    "the operator policy, the tutorial section; then you: tofu apply, deploy, the magrathea checks on AWS",
+    "Phase 2b: box1 waits",
     "Phase 3: you decide the order",
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",

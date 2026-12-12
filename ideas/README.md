@@ -11,6 +11,7 @@ This directory keeps ideas that we possibly examine at a later time. An idea is 
 | [IDEA-0005](0005-s3-binary-cache-for-the-results.md) | An S3 binary cache for the results | New | ADR-0007 |
 | [IDEA-0006](0006-coordinator-on-kubernetes.md) | The coordinator on Kubernetes | New | ADR-0007, ADR-0009 |
 | [IDEA-0007](0007-mcp-server.md) | An MCP server for debugging and development | Promoted (Phase 2) | ADR-0002, ADR-0004 |
+| [IDEA-0008](0008-coordinator-stops-itself.md) | The coordinator stops itself when it is idle | New | ADR-0002 |
 
 ## Rules
 
