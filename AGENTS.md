@@ -18,7 +18,7 @@ done. **Phase 2 (AWS, `plans/09-phase-2.md`) is done**: the exit test (`aws-e2e`
 and with an EC2 coordinator. Next: the release 0.2 (the user). **Phase 2b (`plans/10-home-coordinator.md`)**: a
 coordinator outside AWS (hybrid host, IAM Roles Anywhere); steps a to d done, steps e and f wait. **Phase 2c
 (`plans/11-small-ec2-coordinator.md`, next)**: a small EC2 coordinator that the user stops and starts, for the checks
-of magrathea; question 23 open. The roadmap is `plans/05-roadmap.md`.
+of magrathea through the Nebula network; questions 22 to 24 decided. The roadmap is `plans/05-roadmap.md`.
 
 ## Layout
 

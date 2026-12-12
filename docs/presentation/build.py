@@ -683,7 +683,7 @@ s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
     "Concept: plans 01 to 11, ADR-0001 to ADR-0010, ideas 0001 to 0008",
-    "Questions 1 to 22 and 24 decided, 23 open; spikes S-1 to S-5 done",
+    "Questions 1 to 24 decided; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
@@ -697,7 +697,7 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
     "Release 0.2 (you: tag and push)",
-    "Phase 2c (plan 11): question 23; then the OpenTofu variables, nixda-coordinator up/down/status, "
+    "Phase 2c (plan 11): the OpenTofu variables, nixda-coordinator up/down/status, Nebula access, "
     "the operator policy, the tutorial section; then you: tofu apply, deploy, the magrathea checks on AWS",
     "Phase 2b: box1 waits",
     "Phase 3: you decide the order",

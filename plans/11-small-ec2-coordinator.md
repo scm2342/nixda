@@ -9,18 +9,18 @@ The coordinator runs only when the user needs it: the user starts it before a ru
 stopped instance costs only its disk. Phase 2b (10) stays: steps a to d are done; steps e and f wait. The change of
 `~/nixos` for box1 was removed at the request of the user (2026-12-12).
 
-Questions 22 and 24 (06) are decided; question 23 is in discussion.
+Questions 22 to 24 (06) are decided.
 
 ## 1. Steps
 
 | Step | Content | Test |
 |------|---------|------|
 | a | The OpenTofu example: the variables `coordinator_volume_size` and `coordinator_cpu_credits`; the output `coordinator_instance_id` (§2.1) | the check `aws-example` (`tofu test`) |
-| b | The command `nixda-coordinator` (`up`, `down`, `status`): start and stop the instance, the SSH rule of the client, the SSH config (§2.2) | shellcheck; a test with a fake `aws` and a fake `ssh` |
+| b | The command `nixda-coordinator` (`up`, `down`, `status`): start and stop the instance (§2.2) | shellcheck; a test with a fake `aws` and a fake `ssh` |
 | c | The policy of the operator role for `nixda-coordinator` (§2.3, question 22) | the check `aws-example` |
-| d | The documents: a section "a small coordinator that you stop" in `docs/tutorial-aws.md` (§2.4) | the check `tutorial-aws` |
-| e | The coordinator configuration of the user (the pool for magrathea, §2.5), prepared by the agent | the evaluation, offline |
-| f | The user: `tofu apply`, the deploy, the upload of the worker image, the first run of the magrathea checks (level C) | on AWS, with the agreement of the user |
+| d | The documents: a section "a small coordinator that you stop" in `docs/tutorial-aws.md` (§2.4, §2.6) | the check `tutorial-aws` |
+| e | The coordinator configuration of the user (the pool for magrathea, §2.5; the Nebula network, §2.6), prepared by the agent | the evaluation, offline |
+| f | The user: `tofu apply`, the deploy, the join to the Nebula network, the upload of the worker image, the first run of the magrathea checks (level C) | on AWS, with the agreement of the user |
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
@@ -34,8 +34,9 @@ Questions 22 and 24 (06) are decided; question 23 is in discussion.
 - Disk: the new variable `coordinator_volume_size` (default 100 GB, as before). The user sets 40 GB (about 3.80 USD
   per month). The coordinator configuration sets `nix.settings.min-free` (5 GB) and `max-free` (15 GB): the Nix
   daemon deletes old results when the disk is full. The results of nixda are not roots.
-- No Elastic IP. The public address changes at each start; `nixda-coordinator up` writes the new address into the
-  SSH config (§2.2). A public IPv4 address costs 0.005 USD per hour, also an Elastic IP of a stopped instance.
+- No Elastic IP. The public address changes at each start; the clients use the fixed address in the Nebula network
+  (§2.6). The instance keeps a public IPv4 address for its connections to the internet (the subnets have no NAT
+  gateway); it costs 0.005 USD per hour while the instance runs.
 - `binaryCache.enable = false`: the checks need no HTTP cache. A client gets a result with
   `nix copy --from ssh-ng://nixda`.
 
@@ -46,26 +47,25 @@ instance by the tag `Name = nixda-<coordinator ID>-coordinator` (the OpenTofu ex
 
 | Command | Function |
 |---------|----------|
-| `up` | Gets the public IPv4 address of the client (`https://checkip.amazonaws.com`). Sets the SSH rule of the coordinator security group to this address (description `nixda client`; question 23). Starts the instance and waits until SSH answers. Writes `~/.ssh/nixda-coordinator.conf`: `Host nixda` (user `nixda`) and `Host nixda-root` (user `root`), each with the new `HostName` and `HostKeyAlias nixda-<ID>`. The host key does not change, because the disk stays. |
+| `up` | Starts the instance and waits until `nixda status` answers through SSH (`nixda-root`, the address in the Nebula network, §2.6). The time limit is 5 minutes. |
 | `down` | Reads `nixda status --json` (as `nixda-root`). If builds run or wait, it stops (the option `--force` continues). Stops the instance. Running workers power off through the dead-man check (02 §6). |
 | `status` | The state of the instance, its address, and `nixda status` when it runs. |
 
-- The user adds `Include ~/.ssh/nixda-coordinator.conf` to `~/.ssh/config` one time.
+- The SSH config of the client does not change (§2.6): `Host nixda` (user `nixda`) and `Host nixda-root` (user
+  `root`), both with `HostName 10.20.0.251`.
 - Environment: `AWS_PROFILE` (default `nixda-operator`, question 22), `NIXDA_COORDINATOR_ID` (default `nixda`),
-  `AWS_REGION` (default `eu-central-1`).
+  `AWS_REGION` (default `eu-central-1`), `NIXDA_COORDINATOR_SSH` (default `nixda-root`).
 - After a start, the daemon compares its state with the cloud (orphans, 08). The tag of the coordinator stays the
   same, so the old workers are known.
 
 ### 2.3 The operator role
 
-The script needs few permissions: `ec2:DescribeInstances`, `ec2:DescribeSecurityGroupRules`; `ec2:StartInstances`
-and `ec2:StopInstances` only on instances with the tag `nixda:coordinator-instance=<ID>`;
-`ec2:AuthorizeSecurityGroupIngress` and `ec2:RevokeSecurityGroupIngress` only on the coordinator security group.
-The OpenTofu example writes this policy as the output `operator_policy`. The user makes a permission set from it
-(question 22). The instance gets the tag `nixda:coordinator-instance=<ID>` (step a). It must not get the tag
-`nixda:coordinator`: nixda lists its workers by this tag, and the policy of the coordinator permits
-`ec2:TerminateInstances` on it. The coordinator would see itself as an orphan. Step a adds a test of the OpenTofu
-example: the coordinator instance has no tag `nixda:coordinator`.
+The script needs few permissions: `ec2:DescribeInstances`; `ec2:StartInstances` and `ec2:StopInstances` only on
+instances with the tag `nixda:coordinator-instance=<ID>`. The OpenTofu example writes this policy as the output
+`operator_policy`. The user makes a permission set from it (question 22). The instance gets the tag
+`nixda:coordinator-instance=<ID>` (step a). It must not get the tag `nixda:coordinator`: nixda lists its workers by
+this tag, and the policy of the coordinator permits `ec2:TerminateInstances` on it. The coordinator would see itself
+as an orphan. Step a adds a test of the OpenTofu example: the coordinator instance has no tag `nixda:coordinator`.
 
 ### 2.4 The use with magrathea
 
@@ -82,6 +82,27 @@ nix run NIXDA#nixda-coordinator -- down
 - `instanceTypes = [ "m8i.2xlarge" ]` (8 vCPU, 32 GiB), `maxJobs = 2`, `maxWorkers = 4`, `idleTimeout = "10m"`.
   The VM test `gui` of magrathea timed out with too little CPU.
 - `limits.maxVcpus = 32` (the spot quota of the account), `limits.maxInstanceHoursPerDay = 10`.
+
+### 2.6 The access through the Nebula network of the user (question 23)
+
+- The coordinator is a device of the Nebula network `mesh` of the user (managed by magrathea), with the fixed
+  address `10.20.0.251` and the device name `nixda`. The lighthouse (lighthouse) finds the coordinator after each
+  start; the address of the client and the public address of the coordinator are not important.
+- The coordinator security group has no rule for incoming traffic in normal operation. The Nebula agent opens the
+  connections to the lighthouse; the direct paths work through the security group (it is stateful), else the relay
+  (lighthouse) carries them. In the network, sshd answers on `10.20.0.251`.
+- The policy of magrathea (the user): `allow from group:home to device:nixda tcp/22` and
+  `allow from group:work to device:nixda tcp/22`. The device gets no group.
+- The first deploy and the join need SSH through the public address: the user applies the OpenTofu example with
+  `client_cidrs` set to the current address, deploys, joins the device, and then applies the example again with
+  `client_cidrs = []`. The join state stays on the disk after a stop. The same way is the fallback when the Nebula
+  network does not operate.
+- The join token: `magrathea admin token create -ip4 10.20.0.251 -out nixda.mgjoin` (the user).
+- The coordinator flake pins magrathea (its own lock). Record of the conflict (ADR-0002): nixda runs the checks of
+  magrathea, and magrathea gives the access to nixda. A faulty release of magrathea on the coordinator can block the
+  access. Thus the user updates magrathea on the coordinator only after the checks of the release pass.
+- The traffic in the Nebula network is small: in the remote store mode, only the derivations and the sources go
+  from the client to the coordinator. The copies between the coordinator and the workers stay in the VPC.
 
 ## 3. Cost (estimates, `eu-central-1`)
 
@@ -100,5 +121,7 @@ Example: 40 hours of the coordinator in one month and 10 full runs: about 15 USD
   measures the memory.
 - The first run of magrathea builds all Go packages and NixOS systems on the workers; the coordinator copies each
   output. A run after it gets most outputs from the store of the coordinator.
+- The Nebula network is necessary for the access: when the lighthouse (lighthouse) does not operate, the user uses the
+  fallback of §2.6.
 - When the user forgets `down`, the coordinator runs (about 20 USD per month). IDEA-0008 (the coordinator stops
   itself) can solve this later.

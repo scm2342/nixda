@@ -127,10 +127,11 @@ the decision. Do not renumber the questions.
     `NixdaOperator` with only these permissions.~~
     Decided 2026-12-12: the permission set `NixdaOperator` (the output `operator_policy` of the OpenTofu example),
     profile `nixda-operator` (11 §2.3).
-23. **How does the coordinator accept SSH from a client with a dynamic address?** (11 §2.2; question 20)
-    Recommendation: `nixda-coordinator up` sets the SSH rule of the coordinator security group to the current
-    address of the client. Alternative: port 22 open to all addresses. The user asked about a third option: the
-    coordinator joins the Nebula network of the user (magrathea). In discussion (2026-12-12).
+23. ~~**How does the coordinator accept SSH from a client with a dynamic address?** (11 §2.2; question 20)
+    Recommendation: `nixda-coordinator up` sets the SSH rule of the coordinator security group.~~
+    Decided 2026-12-12: the coordinator joins the Nebula network of the user (magrathea) with the address
+    `10.20.0.251`; the policy allows SSH from the groups `home` and `work`; no incoming rule in the security group
+    (11 §2.6).
 24. ~~**Where is the NixOS configuration of the small coordinator?** (11 §1 step e) Recommendation: a small flake
     next to the OpenTofu state.~~
     Decided 2026-12-12: a small flake next to the OpenTofu state, with the keys as files on the instance (11 §1).
