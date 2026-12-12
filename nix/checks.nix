@@ -42,6 +42,7 @@
         in
         assert c.services.nixda.pools != [ ];
         assert builtins.elem 5000 c.networking.firewall.allowedTCPPorts;
+        assert c.nix.settings.max-jobs == c.services.nixda.localBuilds.maxJobs;
         pkgs.runCommand name
           {
             nativeBuildInputs = [
@@ -177,6 +178,8 @@
           [ "${inputs.nixpkgs}/nixos/modules/virtualisation/amazon-image.nix" ];
         tutorial-home = tutorialCheck "tutorial-home" ../docs/tutorial-home.md "nixda.nix" ../examples/home/coordinator.nix [
           {
+            # A host configuration that sets max-jobs itself (as the base modules of many configurations do).
+            nix.settings.max-jobs = "auto";
             system.stateVersion = "26.05";
             boot.loader.grub.enable = false;
             fileSystems."/" = {

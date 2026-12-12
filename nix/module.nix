@@ -154,7 +154,7 @@ let
     sshKeyFile = cfg.sshKeyFile;
     signingKeyFile = cfg.signingKeyFile;
     inherit (cfg.hook) maxAttempts;
-    localBuilds = cfg.localBuilds.maxJobs > 0;
+    localBuilds = cfg.localBuilds.maxJobs != 0;
   }
   // lib.optionalAttrs (cfg.hook.renewInterval != null) { inherit (cfg.hook) renewInterval; };
 
@@ -380,12 +380,14 @@ in
       };
     };
     localBuilds.maxJobs = mkOption {
-      type = types.ints.unsigned;
+      type = types.either types.ints.unsigned (types.enum [ "auto" ]);
       default = 0;
       description = ''
         max-jobs of the Nix daemon of this host. 0: every build goes to nixda. More than 0: a hybrid host (plans/10
         §2.1); the host builds what no pool takes (for example the builds of other systems with binfmt, or the
         builds without a feature of requireAnyFeature), and also all builds when the nixda daemon does not run.
+        "auto": one job for each CPU. The module sets nix.settings.max-jobs with a higher priority than a plain
+        definition of the host (mkOverride 90).
       '';
     };
     hook = {
@@ -455,7 +457,8 @@ in
     services.openssh.enable = true;
 
     nix.settings = {
-      max-jobs = cfg.localBuilds.maxJobs;
+      # Before a plain max-jobs of the host (many base configurations set "auto"): this one decides the mode.
+      max-jobs = lib.mkOverride 90 cfg.localBuilds.maxJobs;
       build-hook = "${cfg.package}/bin/nixda build-hook --config /etc/nixda/hook.json";
       builders-use-substitutes = true;
       system-features = lib.unique (

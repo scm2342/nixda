@@ -36,9 +36,10 @@ Step d done (2026-12-12): `docs/tutorial-home.md`, `examples/home/coordinator.ni
   of nixpkgs (`big-parallel`) go to EC2. A small build stays on the host.
 - `cloud` is a new feature of the operator. The module adds the features of all pools to `system-features` of the
   host. A derivation with `requiredSystemFeatures = [ "cloud" ]` goes to EC2.
-- `services.nixda.localBuilds.maxJobs` (default 0) sets `max-jobs` of the host. With 0, the coordinator builds
-  nothing itself (the behavior of 08). With more than 0, the Nix daemon builds a declined build on the host. Thus,
-  aarch64 builds (binfmt) and small builds stay on the host.
+- `services.nixda.localBuilds.maxJobs` (default 0, or `auto`) sets `max-jobs` of the host, with a higher priority than a
+  plain definition of the host (`mkOverride 90`): many base configurations set `max-jobs = "auto"`. With 0, the
+  coordinator builds nothing itself (the behavior of 08). With more than 0, the Nix daemon builds a declined build on
+  the host. Thus, aarch64 builds (binfmt) and small builds stay on the host.
 - The hook writes the reason of a decline as an error only when `localBuilds.maxJobs` is 0. Else, the hook writes
   it at the level "talkative": a local build is normal, not a fault.
 - When the nixda daemon does not run, a hybrid host builds all builds itself (the hook declines). The message goes
