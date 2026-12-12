@@ -92,6 +92,21 @@ variable "coordinator_instance_type" {
   default = "m8i.large"
 }
 
+variable "coordinator_volume_size" {
+  type        = number
+  default     = 100
+  description = "The size of the disk of the coordinator instance (GB): the Nix store with the results."
+}
+
+variable "coordinator_cpu_credits" {
+  type        = string
+  default     = "standard"
+  description = <<-EOT
+    The CPU credits of a burstable coordinator type (t3a, t4g; plans/11 §2.1): standard (slow when the credits are
+    empty, no extra cost) or unlimited. Not used for other types.
+  EOT
+}
+
 provider "aws" {
   region = var.region
   default_tags {
@@ -290,9 +305,20 @@ resource "aws_instance" "coordinator" {
   }
   root_block_device {
     volume_type = "gp3"
-    volume_size = 100
+    volume_size = var.coordinator_volume_size
   }
-  tags = { Name = "nixda-${var.coordinator_id}-coordinator" }
+  dynamic "credit_specification" {
+    for_each = startswith(var.coordinator_instance_type, "t") ? [var.coordinator_cpu_credits] : []
+    content {
+      cpu_credits = credit_specification.value
+    }
+  }
+  # Not the tag nixda:coordinator: nixda lists its workers by that tag, and its policy permits to terminate them
+  # (plans/11 §2.3). The operator role starts and stops instances with nixda:coordinator-instance.
+  tags = {
+    Name                         = "nixda-${var.coordinator_id}-coordinator"
+    "nixda:coordinator-instance" = var.coordinator_id
+  }
 }
 
 output "nixos_module" {
@@ -319,4 +345,31 @@ output "nixos_module" {
 
 output "coordinator_public_ip" {
   value = one(aws_instance.coordinator[*].public_ip)
+}
+
+output "coordinator_instance_id" {
+  value = one(aws_instance.coordinator[*].id)
+}
+
+# The policy of the operator role (plans/11 §2.3): nixda-coordinator up, down and status. The operator makes a
+# permission set (or a role) with it.
+output "operator_policy" {
+  value = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "Read"
+        Effect   = "Allow"
+        Action   = ["ec2:DescribeInstances"]
+        Resource = "*"
+      },
+      {
+        Sid       = "StartAndStopTheCoordinator"
+        Effect    = "Allow"
+        Action    = ["ec2:StartInstances", "ec2:StopInstances"]
+        Resource  = "arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:instance/*"
+        Condition = { StringEquals = { "aws:ResourceTag/nixda:coordinator-instance" = var.coordinator_id } }
+      },
+    ]
+  })
 }

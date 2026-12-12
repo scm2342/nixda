@@ -57,4 +57,43 @@ run "ec2" {
     condition     = length(jsondecode(aws_iam_role.coordinator.assume_role_policy).Statement) == 1
     error_message = "the role trusts only EC2"
   }
+  assert {
+    condition     = length(aws_instance.coordinator[0].credit_specification) == 0
+    error_message = "no CPU credits for a type that is not burstable"
+  }
+}
+run "small" {
+  command = apply
+  variables {
+    ssh_rule                  = false
+    roles_anywhere_ca         = ""
+    coordinator_ami           = "ami-1"
+    coordinator_instance_type = "t3a.small"
+    coordinator_volume_size   = 40
+  }
+  assert {
+    condition     = !contains(keys(aws_instance.coordinator[0].tags), "nixda:coordinator")
+    error_message = "the coordinator instance must not have the tag of the workers (plans/11 2.3)"
+  }
+  assert {
+    condition     = aws_instance.coordinator[0].tags["nixda:coordinator-instance"] == "box"
+    error_message = "the tag of the operator role"
+  }
+  assert {
+    condition     = aws_instance.coordinator[0].credit_specification[0].cpu_credits == "standard"
+    error_message = "standard CPU credits"
+  }
+  assert {
+    condition     = aws_instance.coordinator[0].root_block_device[0].volume_size == 40
+    error_message = "the volume size"
+  }
+  assert {
+    condition = jsondecode(output.operator_policy).Statement[1].Condition.StringEquals[
+    "aws:ResourceTag/nixda:coordinator-instance"] == "box"
+    error_message = "the operator policy: only the coordinator instance"
+  }
+  assert {
+    condition     = length(flatten([for st in jsondecode(output.operator_policy).Statement : st.Action])) == 3
+    error_message = "the operator policy: only describe, start, stop"
+  }
 }

@@ -22,6 +22,10 @@ Questions 22 to 24 (06) are decided.
 | e | The coordinator configuration of the user (the pool for magrathea, §2.5; the Nebula network, §2.6), prepared by the agent | the evaluation, offline |
 | f | The user: `tofu apply`, the deploy, the join to the Nebula network, the upload of the worker image, the first run of the magrathea checks (level C) | on AWS, with the agreement of the user |
 
+Status: steps a and c done (2026-12-12): the variables `coordinator_volume_size` and `coordinator_cpu_credits`, the
+tag `nixda:coordinator-instance`, the outputs `coordinator_instance_id` and `operator_policy`, the test run `small`
+of the OpenTofu example.
+
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
 ### 2.1 The instance
