@@ -28,12 +28,12 @@ of the OpenTofu example.
 Step b done (2026-12-12): the package `nixda-coordinator` (`nix/coordinator/`), the check `nixda-coordinator` (a fake
 `aws` and a fake `ssh`). `down` also terminates the idle workers before the stop: else they run until the dead-man
 check stops them.
-Step d done (2026-12-12): `docs/tutorial-aws.md` §8, the README. The check `tutorial-aws` waits (the user asked for
-no heavy tests now; it evaluates a NixOS system).
+Step d done (2026-12-12): `docs/tutorial-aws.md` §8, the README; the checks `tutorial-aws` and `tutorial-home` pass.
 Step e prepared (2026-12-12) in `~/nixda-aws` (not in git): `tofu/` (the example and `terraform.tfvars`),
 `coordinator/` (a flake with the inputs nixda and magrathea from gitea, the minimal package `magrathea-agent`, the
-declarative join with `joinFile`), `README.md` (the steps of the user). Not evaluated yet: the lock needs the network,
-and the evaluation waits for the go of the user (no heavy tests now).
+declarative join with `joinFile`), `README.md` (the steps of the user). The system evaluates offline with the local
+nixda and magrathea v0.41.0 (`--override-input`), and `nixda config check` accepts its config. The lock of the gitea
+inputs is an action of the user (after the push of nixda). Next: step f (the user).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 

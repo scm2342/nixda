@@ -668,8 +668,8 @@ phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spik
            "metrics, nixda mcp; exit test on AWS passed (EC2 coordinator, FIS).", SAND_LIGHT, AMBER),
           ("Phase 2b – 0.3", "Coordinator at home", "Steps a–d done: hybrid host (requireAnyFeature, local "
            "builds), IAM Roles Anywhere, SSH rule follows a dynamic address; box1 waits.", SAND_LIGHT, AMBER),
-          ("Phase 2c – 0.3", "Small EC2 coordinator", "Next: t3a.small that you stop and start "
-           "(nixda-coordinator up/down); first project: the checks of magrathea.", TEAL_LIGHT, TEAL),
+          ("Phase 2c – 0.3", "Small EC2 coordinator", "Steps a–e done: t3a.small that you stop and start "
+           "(nixda-coordinator up/down), access through Nebula; next: you deploy it for magrathea.", TEAL_LIGHT, TEAL),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
            "coordinator on Kubernetes.", GREY_LIGHT, GREY)]
 for i, (p, t, d, f, l) in enumerate(phases):
@@ -693,12 +693,14 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "the build moves, idle → zero workers, nothing remains; cost < 1 USD",
     "Phase 2b (plan 10), steps a–d: hybrid host, Roles Anywhere, SSH rule, home tutorial; VM tests hybrid, "
     "roles-anywhere",
-], size=15)
+    "Phase 2c (plan 11), steps a–e: small instance in the example, nixda-coordinator up/down/status, operator "
+    "policy, tutorial §8; your coordinator flake in ~/nixda-aws",
+], size=14)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
     "Release 0.2 (you: tag and push)",
-    "Phase 2c (plan 11): the OpenTofu variables, nixda-coordinator up/down/status, Nebula access, "
-    "the operator policy, the tutorial section; then you: tofu apply, deploy, the magrathea checks on AWS",
+    "Phase 2c step f (you): push to gitea, tofu apply, NixdaOperator, keys and join token, deploy, "
+    "worker image; then the magrathea checks on AWS",
     "Phase 2b: box1 waits",
     "Phase 3: you decide the order",
     "!Main risks",
