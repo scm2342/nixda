@@ -71,6 +71,14 @@ The detailed plan is 09. Questions 12 to 15 are decided (06).
 - Exit test (level C, on the account of the operator): a NixOS VM test of a real project builds through nixda from
   zero workers. After the idle timeout, no instance runs. A forced spot interruption (FIS) does not fail the build.
 
+## Phase 2b: a coordinator outside AWS (release 0.3, next)
+
+The detailed plan is 10. Questions 18 to 21 are decided (06).
+
+- The hybrid host: the host builds for itself; only the selected builds go to EC2.
+- IAM Roles Anywhere for the credentials; the SSH rule of the workers follows a dynamic address.
+- The home server box1 of the user is the first coordinator outside AWS.
+
 ## Phase 3: the remote builder mode and more (no release set)
 
 - The remote builder mode, if S-4 shows that the build hook is not sufficient (02 §3.3): the server side of the Nix

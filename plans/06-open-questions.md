@@ -99,3 +99,24 @@ the decision. Do not renumber the questions.
     (ADR-0002). Alternative: extend the permission set of the agent with VPC and IAM permissions.~~
     Decided 2026-12-11: the user applies and destroys it with an administrator role; the agent prepares the
     variables and the commands (09 §3).
+
+## Phase 2b (a coordinator at home, 10)
+
+18. ~~**How does nixda run on a host that also builds for itself?** (10 §2.1; ADR-0007) The module sets `max-jobs = 0`
+    and sends each build to nixda. On box1, this stops the local builds (also the aarch64 builds of a laptop).
+    Recommendation: a hybrid host.~~
+    Decided 2026-12-12: a hybrid host. The filter is configurable: a pool takes only the builds that require one of
+    its features (`requireAnyFeature`). The operator can add new features (for example `cloud`). A client selects
+    EC2 for one derivation with `requiredSystemFeatures`; there is no selection for each command, because the hook
+    does not know the client (10 §2.1).
+19. ~~**Which AWS credentials does a coordinator outside AWS use?** (10 §2.2; 09 §2.6) The SCP `nixda-guardrails`
+    refuses IAM users and access keys; the SCP `nixda-services` refuses IAM Roles Anywhere. Recommendation: IAM
+    Roles Anywhere.~~
+    Decided 2026-12-12: IAM Roles Anywhere with a CA of the operator. The user adds `rolesanywhere:*` to the SCP
+    `nixda-services` (10 §2.2).
+20. ~~**How do the workers accept SSH from a coordinator with a dynamic public address?** (10 §2.3; 03 §5)
+    Recommendation: nixda updates the SSH rule of the worker security group.~~
+    Decided 2026-12-12: nixda updates the rule before each launch (10 §2.3).
+21. ~~**Where does the NixOS configuration of the user get the nixda flake?** (10 §2.4) The deploy evaluates on the
+    host. Recommendation: a private repository on git.example.org.~~
+    Decided 2026-12-12: git.example.org; the user pushes (10 §2.4).
