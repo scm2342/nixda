@@ -28,6 +28,8 @@ of the OpenTofu example.
 Step b done (2026-12-12): the package `nixda-coordinator` (`nix/coordinator/`), the check `nixda-coordinator` (a fake
 `aws` and a fake `ssh`). `down` also terminates the idle workers before the stop: else they run until the dead-man
 check stops them.
+Step d done (2026-12-12): `docs/tutorial-aws.md` §8, the README. The check `tutorial-aws` waits (the user asked for
+no heavy tests now; it evaluates a NixOS system).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 

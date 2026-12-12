@@ -226,7 +226,50 @@ When AWS reclaims a spot worker, nixda gets the notice about two minutes in adva
 worker and runs its builds again on another worker. The client sees a message like `worker … failed (the worker is
 draining (spot interruption notice …)); building … again on another worker`.
 
-## 8. Remove everything
+## 8. A small coordinator that runs only when you need it
+
+The coordinator above runs all the time (about 90 USD per month for `m8i.large`). For one person who runs checks some
+times a day, a small instance that you start before a run and stop after it is enough. A stopped instance costs only
+its disk.
+
+The coordinator does not build: it receives the derivations, copies the inputs and outputs, and controls the
+workers. `t3a.small` (2 vCPU, 2 GiB) is enough for one user. Apply the example with:
+
+```sh
+tofu apply … -var coordinator_instance_type=t3a.small -var coordinator_volume_size=40
+```
+
+- `coordinator_cpu_credits` is `standard` by default: when the CPU credits are empty, the instance is slow, but it
+  does not cost more. Set `unlimited` if many copies at the same time make it too slow.
+- Let the Nix daemon delete old results when the disk is full. Add to `coordinator.nix`:
+  `nix.settings.min-free = 5 * 1024 * 1024 * 1024;` and `nix.settings.max-free = 15 * 1024 * 1024 * 1024;`.
+
+Start and stop it with `nixda-coordinator` from your machine:
+
+```sh
+nix run NIXDA#nixda-coordinator -- up       # start; wait until nixda answers through SSH
+nix build --store ssh-ng://nixda --eval-store auto .#checks.x86_64-linux.my-vm-test
+nix run NIXDA#nixda-coordinator -- down     # refuses while builds run (--force); terminates the workers; stops
+nix run NIXDA#nixda-coordinator -- status
+```
+
+- It finds the instance by the tag `nixda:coordinator-instance=<ID>` of the example. The environment selects
+  the instance: `NIXDA_COORDINATOR_ID` (default `nixda`), `AWS_REGION` (default `eu-central-1`).
+- It needs only a small AWS policy: the output `operator_policy` of the example (describe, start and stop of this
+  instance). Make a role or a permission set with it; `AWS_PROFILE` selects it (default `nixda-operator`).
+- It connects to the coordinator as root with `ssh nixda-root` (`NIXDA_COORDINATOR_SSH`): add a `Host nixda-root`
+  with `User root` to `~/.ssh/config`, next to `Host nixda`.
+
+The public address changes at each start. Two ways:
+
+- **An overlay network (Nebula, WireGuard, Tailscale):** the coordinator joins your network and has a fixed address
+  there. Your SSH config uses this address, and the security group of the coordinator needs no rule for SSH. Use
+  `client_cidrs` only for the first deploy (then apply again with `client_cidrs=[]`), and as a fallback.
+- **Without an overlay network:** after `up`, `nixda-coordinator status` shows the new address; put it into the
+  `HostName` of `nixda` and `nixda-root` (with `HostKeyAlias`, the host key stays known). `client_cidrs` must
+  contain your address.
+
+## 9. Remove everything
 
 ```sh
 ssh root@198.51.100.20 systemctl stop nixda        # no new workers

@@ -23,7 +23,8 @@ where a mistake is cheap, and set the cost limits.
   worker. The client sees a message, not an error.
 - **A coordinator on EC2 or at home.** The coordinator can be an EC2 instance or a NixOS host of yours (a hybrid
   host: it builds the small things itself and sends only the selected builds to EC2; IAM Roles Anywhere instead of
-  long-lived AWS keys).
+  long-lived AWS keys). A small EC2 coordinator can also run only when you need it: `nixda-coordinator up` and
+  `down` start and stop it.
 - **Cost guards.** Limits on workers, vCPUs and instance hours per day. A dead-man check on each worker: a worker that
   loses its coordinator powers itself off. `nixda status` shows the instance hours and a cost estimate.
 
@@ -47,7 +48,7 @@ or `darwin` builds, other clouds than AWS (not yet).
 
 | Document | For whom |
 |----------|----------|
-| [Tutorial: run nixda on AWS](docs/tutorial-aws.md) | The operator: from an empty AWS account to the first build |
+| [Tutorial: run nixda on AWS](docs/tutorial-aws.md) | The operator: from an empty AWS account to the first build; a small coordinator that you stop and start (§8) |
 | [Tutorial: a coordinator at home](docs/tutorial-home.md) | The operator: a NixOS host outside AWS that sends only the heavy builds to EC2 |
 | [Use nixda](docs/using.md) | The users: the Nix settings for the remote store, the remote builder and the cache |
 | [Presentation](docs/nixda.pdf) | An overview in slides (architecture, security, roadmap) |
