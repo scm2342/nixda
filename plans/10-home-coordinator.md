@@ -24,6 +24,10 @@ example with a mock of the AWS provider (`tofu test` in the check `aws-example`)
 Step c done (2026-12-12): `providers.aws.rolesAnywhere`, the wrapper `nixda-aws`, the variables `roles_anywhere_ca`
 and `roles_anywhere_cn` of the OpenTofu example, the VM test `roles-anywhere` (a fake `aws_signing_helper`).
 Step d done (2026-12-12): `docs/tutorial-home.md`, `examples/home/coordinator.nix`, the check `tutorial-home`.
+Step e prepared (2026-12-12), not committed in `~/nixos`: the input `nixda`, `hosts/box1/nixda.nix` (sops
+secrets, values TODO from the output of OpenTofu). box1 evaluates offline with the local nixda
+(`--override-input`); the package builds with nixpkgs 26.11. The first evaluation found a fault of the module
+(`max-jobs` of the base module of the user; fixed). Next: the actions of the user (§1).
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
@@ -77,7 +81,9 @@ Step d done (2026-12-12): `docs/tutorial-home.md`, `examples/home/coordinator.ni
 ### 2.4 The flake input (question 21)
 
 - The user pushes nixda to a private repository on git.example.org. `~/nixos` gets the input
-  `git+ssh://gitea@git.example.org/scm/nixda` with `nixpkgs.follows`.
+  `git+ssh://gitea@git.example.org/scm/nixda.git` with `follows` for nixpkgs, flake-parts and devshell.
+- Correction: the deploy of box1 evaluates on the machine of the user (lollypops `local-evaluation`), not on
+  the host. The input from gitea stays the decision: it is the same for all hosts.
 - The agent prepares the change of `~/nixos` (box1), offline. The lock needs the network and the confirmation
   of the user (the rules of `~/nixos`).
 - The coordinator ID is `box`. It needs its own upload of the worker image (the tag `nixda:coordinator`).
