@@ -96,6 +96,13 @@ preflight() {
       die "profile $p: the user is ${arn##*/}, not $NIXDA_E2E_USER"
     fi
   done
+  # The CLI above can use cached role credentials, but the Go SDK of nixda refreshes the SSO token and must write
+  # ~/.aws/sso/cache (read-only in an agent sandbox). So the token of the session must last for the run.
+  local token exp
+  token=~/.aws/sso/cache/$(printf nixda-agent | sha1sum | cut -d' ' -f1).json
+  exp=$(jq -r .expiresAt "$token" 2> /dev/null) || exp=""
+  [ -n "$exp" ] && [ "$(date -d "$exp" +%s)" -gt $(($(date +%s) + 5400)) ] ||
+    die "the SSO token of nixda-agent expires at ${exp:-?} (less than 90 min): aws sso login --sso-session nixda-agent"
 }
 
 vm_running() { [ -f "$state/vm.pid" ] && kill -0 "$(cat "$state/vm.pid")" 2> /dev/null; }
