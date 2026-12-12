@@ -166,6 +166,8 @@ type hookConfig struct {
 	MaxAttempts    int    `json:"maxAttempts"`
 	// RenewInterval of the lease (default 30s; the VM tests use less).
 	RenewInterval config.Duration `json:"renewInterval"`
+	// LocalBuilds: the host builds the declined builds itself (plans/10 §2.1).
+	LocalBuilds bool `json:"localBuilds,omitempty"`
 }
 
 func buildHook(ctx context.Context, args []string) int {
@@ -198,6 +200,7 @@ func buildHook(ctx context.Context, args []string) int {
 		SSHKeyFile:    c.SSHKeyFile,
 		MaxAttempts:   c.MaxAttempts,
 		RenewInterval: c.RenewInterval.D(),
+		LocalBuilds:   c.LocalBuilds,
 	}
 	return h.Run(ctx, os.Stdin, os.Stderr)
 }

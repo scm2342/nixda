@@ -75,3 +75,39 @@ func TestLoadRefusesUnknownFields(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 }
+
+func TestRequireAnyFeature(t *testing.T) {
+	p := Pool{System: "x86_64-linux", Features: []string{"kvm", "nixos-test", "big-parallel", "cloud"}}
+	if !p.Matches("x86_64-linux", nil) {
+		t.Fatal("without requireAnyFeature, a build without features matches")
+	}
+	p.RequireAnyFeature = []string{"kvm", "big-parallel", "cloud"}
+	cases := []struct {
+		features []string
+		want     bool
+	}{
+		{nil, false},
+		{[]string{"nixos-test"}, false},
+		{[]string{"nixos-test", "kvm"}, true},
+		{[]string{"big-parallel"}, true},
+		{[]string{"cloud"}, true},
+		{[]string{"cloud", "benchmark"}, false}, // benchmark is not a feature of the pool
+	}
+	for _, c := range cases {
+		if got := p.Matches("x86_64-linux", c.features); got != c.want {
+			t.Errorf("features %v: got %v", c.features, got)
+		}
+	}
+	if p.Matches("aarch64-linux", []string{"kvm"}) {
+		t.Error("another system matches")
+	}
+}
+
+func TestRequireAnyFeatureCheck(t *testing.T) {
+	c := awsConfig()
+	c.Pools[0].RequireAnyFeature = []string{"cloud"}
+	c.Defaults()
+	if err := c.Check(); err == nil || !strings.Contains(err.Error(), "requireAnyFeature: cloud is not in features") {
+		t.Fatalf("error %v", err)
+	}
+}

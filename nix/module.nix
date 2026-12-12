@@ -30,6 +30,20 @@ let
         default = [ ];
         description = "The system features of the workers (for example kvm, nixos-test, big-parallel).";
       };
+      requireAnyFeature = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [
+          "kvm"
+          "big-parallel"
+          "cloud"
+        ];
+        description = ''
+          When not empty, the pool takes only the builds that require one or more of these features; the other
+          builds stay on the host (localBuilds.maxJobs, plans/10 §2.1). Each one must also be in features. A new
+          feature (for example cloud) lets a derivation select the pool with requiredSystemFeatures.
+        '';
+      };
       maxWorkers = mkOption {
         type = types.ints.positive;
         default = 1;
@@ -135,6 +149,7 @@ let
     sshKeyFile = cfg.sshKeyFile;
     signingKeyFile = cfg.signingKeyFile;
     inherit (cfg.hook) maxAttempts;
+    localBuilds = cfg.localBuilds.maxJobs > 0;
   }
   // lib.optionalAttrs (cfg.hook.renewInterval != null) { inherit (cfg.hook) renewInterval; };
 
@@ -282,6 +297,15 @@ in
         '';
       };
     };
+    localBuilds.maxJobs = mkOption {
+      type = types.ints.unsigned;
+      default = 0;
+      description = ''
+        max-jobs of the Nix daemon of this host. 0: every build goes to nixda. More than 0: a hybrid host (plans/10
+        §2.1); the host builds what no pool takes (for example the builds of other systems with binfmt, or the
+        builds without a feature of requireAnyFeature), and also all builds when the nixda daemon does not run.
+      '';
+    };
     hook = {
       maxAttempts = mkOption {
         type = types.ints.positive;
@@ -345,7 +369,7 @@ in
     services.openssh.enable = true;
 
     nix.settings = {
-      max-jobs = 0;
+      max-jobs = cfg.localBuilds.maxJobs;
       build-hook = "${cfg.package}/bin/nixda build-hook --config /etc/nixda/hook.json";
       builders-use-substitutes = true;
       system-features = lib.unique (

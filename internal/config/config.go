@@ -157,16 +157,19 @@ type StaticHost struct {
 
 // Pool is a set of workers of one type.
 type Pool struct {
-	Name        string   `json:"name"`
-	Provider    string   `json:"provider"`
-	System      string   `json:"system"`
-	Features    []string `json:"features"`
-	MaxWorkers  int      `json:"maxWorkers"`
-	MinWorkers  int      `json:"minWorkers"`
-	MaxJobs     int      `json:"maxJobs"`
-	IdleTimeout Duration `json:"idleTimeout"` // default 10m
-	MaxLifetime Duration `json:"maxLifetime"` // default 12h
-	BootTimeout Duration `json:"bootTimeout"` // default 5m
+	Name     string   `json:"name"`
+	Provider string   `json:"provider"`
+	System   string   `json:"system"`
+	Features []string `json:"features"`
+	// RequireAnyFeature: when not empty, the pool takes only the builds that require one or more of these features
+	// (plans/10 §2.1). Each one must also be in Features.
+	RequireAnyFeature []string `json:"requireAnyFeature,omitempty"`
+	MaxWorkers        int      `json:"maxWorkers"`
+	MinWorkers        int      `json:"minWorkers"`
+	MaxJobs           int      `json:"maxJobs"`
+	IdleTimeout       Duration `json:"idleTimeout"` // default 10m
+	MaxLifetime       Duration `json:"maxLifetime"` // default 12h
+	BootTimeout       Duration `json:"bootTimeout"` // default 5m
 	// Cores is the setting "cores" of nix-daemon on the worker (0: all cores). Only cloud workers (boot data).
 	Cores int `json:"cores,omitempty"`
 	// HeartbeatMaxAge: a cloud worker shuts down without a heartbeat for this time (default 15m; plans/02 §6).
@@ -264,6 +267,11 @@ func (c *Config) Check() error {
 		if p.Cores < 0 {
 			errs = append(errs, fmt.Errorf("pool %s: cores must not be negative", p.Name))
 		}
+		for _, f := range p.RequireAnyFeature {
+			if !slices.Contains(p.Features, f) {
+				errs = append(errs, fmt.Errorf("pool %s: requireAnyFeature: %s is not in features", p.Name, f))
+			}
+		}
 		if p.MaxWorkers < p.MinWorkers || p.MaxWorkers < 1 {
 			errs = append(errs, fmt.Errorf("pool %s: maxWorkers must be at least 1 and at least minWorkers", p.Name))
 		}
@@ -344,5 +352,13 @@ func (p *Pool) Matches(system string, features []string) bool {
 			return false
 		}
 	}
-	return true
+	if len(p.RequireAnyFeature) == 0 {
+		return true
+	}
+	for _, f := range features {
+		if slices.Contains(p.RequireAnyFeature, f) {
+			return true
+		}
+	}
+	return false
 }

@@ -245,6 +245,29 @@ func TestDecline(t *testing.T) {
 	}
 }
 
+func TestDeclineLocalBuilds(t *testing.T) {
+	d := &fakeDaemon{acquire: []api.AcquireResponse{{Decision: api.Decline, Reason: "no pool"}}}
+	h := newHook(d, &fakeRunner{}, &fakeSigner{})
+	h.LocalBuilds = true
+	var out bytes.Buffer
+	h.Run(context.Background(), bytes.NewReader(daemonInput(1, false)), &out)
+	want := `@nix {"action":"msg","level":4,"msg":"nixda: no pool"}` + "\n# decline\n"
+	if out.String() != want {
+		t.Fatalf("output %q", out.String())
+	}
+}
+
+func TestDaemonDownLocalBuilds(t *testing.T) {
+	d := &fakeDaemon{acqErr: errors.New("connection refused")}
+	h := newHook(d, &fakeRunner{}, &fakeSigner{})
+	h.LocalBuilds = true
+	var out bytes.Buffer
+	h.Run(context.Background(), bytes.NewReader(daemonInput(2, false)), &out)
+	if strings.Count(out.String(), "# decline\n") != 2 || strings.Count(out.String(), "run on this host") != 1 {
+		t.Fatalf("output %q: decline each try, the message once", out.String())
+	}
+}
+
 func TestFilterReply(t *testing.T) {
 	in := "@nix {\"action\":\"msg\"}\n# accept\nssh-ng://x\nlog line\n# not a reply any more\n"
 	var out bytes.Buffer

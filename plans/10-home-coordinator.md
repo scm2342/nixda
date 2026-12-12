@@ -18,7 +18,7 @@ on EC2. Questions 18 to 21 (06) are decided.
 The user does these actions: the change of the SCP `nixda-services`, the CA, `tofu apply`, the push of nixda to
 git.example.org, the lock of the input in `~/nixos`, the deploy of box1.
 
-Status: plan (2026-12-12).
+Status: step a done (2026-12-12): `requireAnyFeature`, `localBuilds.maxJobs`, the VM test `hybrid`.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
@@ -36,6 +36,8 @@ Status: plan (2026-12-12).
   aarch64 builds (binfmt) and small builds stay on the host.
 - The hook writes the reason of a decline as an error only when `localBuilds.maxJobs` is 0. Else, the hook writes
   it at the level "talkative": a local build is normal, not a fault.
+- When the nixda daemon does not run, a hybrid host builds all builds itself (the hook declines). The message goes
+  to the journal of `nix-daemon`, not to the client. With `localBuilds.maxJobs = 0`, the builds wait (08 §3).
 - A client cannot select EC2 for one command: the Nix daemon does not give the identity of the client to the hook.
   The client must change the derivation (a new feature), and thus its output path.
 

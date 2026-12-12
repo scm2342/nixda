@@ -46,7 +46,10 @@ type Hook struct {
 	MaxRetryTime time.Duration
 	// RenewInterval is the interval of the lease renewals (default 30 s).
 	RenewInterval time.Duration
-	Sleep         func(time.Duration)
+	// LocalBuilds: nix-daemon of the coordinator builds a declined build itself (max-jobs > 0; plans/10 §2.1). A
+	// decline is then normal, and the builds do not wait for a daemon that is not available.
+	LocalBuilds bool
+	Sleep       func(time.Duration)
 
 	daemonDown bool
 	// postponed is the last reason of a postpone that the user saw (a cost guard; plans/09 §2.4).
@@ -93,6 +96,15 @@ func (h *Hook) Run(ctx context.Context, stdin io.Reader, stderr io.Writer) int {
 		}
 		resp, err := h.Daemon.Acquire(ctx, api.AcquireRequest{DrvPath: t.DrvPath, System: t.System,
 			Features: t.Features, Attempt: 1})
+		if err != nil && h.LocalBuilds {
+			// The host builds itself (plans/10 §2.1).
+			if !h.daemonDown {
+				fmt.Fprintf(stderr, "nixda: the nixda daemon is not available (%v); the builds run on this host\n", err)
+				h.daemonDown = true
+			}
+			fmt.Fprint(stderr, "# decline\n")
+			continue
+		}
 		if err != nil {
 			// The builds wait, they do not fail (plans/08 §3). Tell the user once.
 			if !h.daemonDown {
@@ -113,7 +125,11 @@ func (h *Hook) Run(ctx context.Context, stdin io.Reader, stderr io.Writer) int {
 			fmt.Fprint(stderr, "# postpone\n")
 		case api.Decline:
 			if resp.Reason != "" {
-				logMsg(stderr, lvlError, "nixda: %s", resp.Reason)
+				lvl := lvlError
+				if h.LocalBuilds {
+					lvl = lvlTalkative
+				}
+				logMsg(stderr, lvl, "nixda: %s", resp.Reason)
 			}
 			fmt.Fprint(stderr, "# decline\n")
 		case api.Accept:
@@ -283,10 +299,11 @@ func FilterReply(r io.Reader, w io.Writer) (bool, error) {
 	}
 }
 
-// Log levels of Nix (lvlError, lvlWarn).
+// Log levels of Nix.
 const (
-	lvlError = 0
-	lvlWarn  = 1
+	lvlError     = 0
+	lvlWarn      = 1
+	lvlTalkative = 4
 )
 
 // logMsg writes a message for the client. After the accept, nix-daemon passes only JSON log messages of the hook
