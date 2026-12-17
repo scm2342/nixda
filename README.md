@@ -23,6 +23,23 @@ They need no plugin and no additional program.
   When a build arrives, nixda starts a machine "there" ("da"), in the cloud.
 - **The exclamation mark:** in German, "nixda!" also means "nope!".
 
+## Motivation
+
+nixda started with the needs of magrathea, a different project of the author. magrathea manages Nebula networks.
+Its checks are large:
+
+- **85 checks, and 59 of them are NixOS VM tests.** Each VM test starts one or more virtual machines with QEMU. Thus
+  each test needs `/dev/kvm`. Without KVM, QEMU emulates the CPU, and the tests are too slow.
+- **The tests need CPU.** The VM test of the web GUI (a real browser in the VM) failed with a timeout
+  when it got too little CPU.
+- **A full run blocks a laptop for a long time.** During the run, the laptop is slow, and the developer waits.
+- **A build server that runs all the time costs money when nobody builds.** The checks do not run all the time.
+- **A hosted remote builder** (for example nixbuild.net) works. But the bill depends on the CPU time, and the
+  machines are not in your own account.
+
+nixda gives the checks of magrathea large machines with KVM (AWS `m8i` spot instances with nested virtualization)
+only for the time of a run. After the run, nixda stops the machines. Between the runs, no worker costs money.
+
 ## What nixda does
 
 - **Builds on demand.** A build arrives at the coordinator. nixda starts a worker (an AWS EC2 spot instance) and runs
