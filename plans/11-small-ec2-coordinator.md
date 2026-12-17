@@ -40,6 +40,12 @@ Step f started (2026-12-17): the instance exists (`tofu apply`). Two problems on
 - The SCP `nixda-guardrails` permits only the types `m8i`, `c8i` and `r8i`. The user added `t3a.small` to the two
   lists of instance types (`docs/aws-setup/policies/scp-nixda-guardrails.json`, not in git). An account with this
   SCP must do the same before `tofu apply`.
+- EC2 key pairs take only RSA and ED25519; the YubiKey of the user offers ECDSA in its agent. The first login uses
+  a bootstrap key (ED25519). A new key pair does not replace the instance (the same key name): use
+  `tofu apply -replace`.
+The coordinator operates (2026-12-17): the deploy, the join to the Nebula network and the policy are done;
+`ssh root@10.20.0.251 nixda status` shows the pool `kvm`. Next: close the public SSH, the worker image, the first
+run.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
