@@ -68,7 +68,8 @@ in
         default = true;
         description = ''
           The build users (fixed-output derivations have the network) cannot reach private, link-local and loopback
-          networks: not the metadata service, not the VPC (plans/02 §7.2).
+          networks: not the metadata service, not the VPC (plans/02 §7.2). Port 53 (DNS) is open: the resolver of the
+          host is often on such an address.
         '';
       };
       blockedIPv4 = mkOption {
@@ -151,6 +152,8 @@ in
           content = ''
             chain output {
               type filter hook output priority 0; policy accept;
+              # DNS: fixed-output derivations use the resolver of the host (on AWS 10.x.0.2 or 169.254.169.253).
+              meta skgid nixbld meta l4proto { tcp, udp } th dport 53 accept
               meta skgid nixbld ip daddr { ${lib.concatStringsSep ", " cfg.isolation.blockedIPv4} } counter drop
               meta skgid nixbld ip6 daddr { ${lib.concatStringsSep ", " cfg.isolation.blockedIPv6} } counter drop
             }

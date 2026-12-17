@@ -28,6 +28,17 @@ in
                 w.succeed(f"curl {ip} --max-time 5 -sf http://coordinator:5000/nix-cache-info")
                 w.fail(f"runuser -u nixbld1 -- curl {ip} --max-time 5 -sf http://coordinator:5000/nix-cache-info")
 
+    with subtest("the build users of a worker reach DNS on private addresses (the resolver of the VPC)"):
+        # Fixed-output derivations resolve names with the resolver of the host: on AWS 10.x.0.2 or 169.254.169.253.
+        for w in (worker1, worker2):
+            for port in (53, 5353):
+                w.succeed(f"systemd-run --unit probe-{port} ${pkgs.socat}/bin/socat TCP-LISTEN:{port},fork,reuseaddr SYSTEM:true")
+                w.wait_for_open_port(port)
+            own = w.succeed("ip -4 -o addr show dev eth1 | awk '{print $4}' | cut -d/ -f1").strip()
+            for host in ("127.0.0.1", own):
+                w.succeed(f"runuser -u nixbld1 -- timeout 5 bash -c '</dev/tcp/{host}/53'")
+                w.fail(f"runuser -u nixbld1 -- timeout 5 bash -c '</dev/tcp/{host}/5353'")
+
     with subtest("no worker without builds"):
         assert status()["workers"] == [], status()
 

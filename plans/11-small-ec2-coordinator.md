@@ -46,6 +46,12 @@ Step f started (2026-12-17): the instance exists (`tofu apply`). Two problems on
 The coordinator operates (2026-12-17): the deploy, the join to the Nebula network and the policy are done;
 `ssh root@10.20.0.251 nixda status` shows the pool `kvm`. Next: close the public SSH, the worker image, the first
 run.
+First run (2026-12-17), three findings:
+- `check-remote` of magrathea (`nix flake check --store ssh-ng://…`) builds nothing remotely: it does not copy the
+  derivations. `nix build --eval-store auto --store ssh-ng://nixda` with all checks operates.
+- 2 GiB memory are not sufficient ("unable to fork" after about 500 small builds): 4 GiB swap on the coordinator.
+- The isolation of the workers dropped DNS: the resolver of the VPC is on a private address. Fixed in the worker
+  module (port 53 open for the build users, plans/02 §7.2); the worker image must be built and uploaded again.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 

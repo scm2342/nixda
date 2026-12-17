@@ -204,6 +204,9 @@ Three independent controls make sure that no VM runs without control:
   - the private networks (RFC 1918, link-local, the VPC): an `nftables` rule on the worker drops this traffic for
     the build users (group `nixbld`). Security groups cannot do this, because they have no deny rules (refer to
     03 §5).
+  - Exception: port 53 (DNS, TCP and UDP). The fixed-output derivations use the resolver of the host, and this
+    resolver is often on such an address (on AWS `10.x.0.2` or `169.254.169.253`). Without it, no download
+    operates (found in Phase 2c, plans/11 step f).
 - A worker is used for a limited time and then removed (maximum lifetime). It never comes back.
 
 ### 7.3 Coordinator
