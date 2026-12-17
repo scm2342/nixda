@@ -34,6 +34,12 @@ Step e prepared (2026-12-12) in `~/nixda-aws` (not in git): `tofu/` (the example
 declarative join with `joinFile`), `README.md` (the steps of the user). The system evaluates offline with the local
 nixda and magrathea v0.41.0 (`--override-input`), and `nixda config check` accepts its config. The lock of the gitea
 inputs is an action of the user (after the push of nixda). Next: step f (the user).
+Step f started (2026-12-17): the instance exists (`tofu apply`). Two problems on the way:
+- The portal login of the old admin user failed (the same email as the Builder ID of the user). The user invited
+  a new admin user in Identity Center.
+- The SCP `nixda-guardrails` permits only the types `m8i`, `c8i` and `r8i`. The user added `t3a.small` to the two
+  lists of instance types (`docs/aws-setup/policies/scp-nixda-guardrails.json`, not in git). An account with this
+  SCP must do the same before `tofu apply`.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
@@ -138,3 +144,4 @@ Example: 40 hours of the coordinator in one month and 10 full runs: about 15 USD
   fallback of §2.6.
 - When the user forgets `down`, the coordinator runs (about 20 USD per month). IDEA-0008 (the coordinator stops
   itself) can solve this later.
+- An SCP that limits the instance types refuses the type of the coordinator (step f). Add the type to the SCP.
