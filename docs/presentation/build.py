@@ -38,6 +38,10 @@ BODY_TOP = Inches(1.45)
 
 prs = Presentation()
 prs.slide_width, prs.slide_height = W, H
+# The document properties (the template of python-pptx has its own author).
+prs.core_properties.author = "nixda"
+prs.core_properties.last_modified_by = "nixda"
+prs.core_properties.title = "nixda"
 BLANK = prs.slide_layouts[6]
 _slide_no = 0
 
