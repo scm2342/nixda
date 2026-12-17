@@ -25,8 +25,8 @@ They need no plugin and no additional program.
 
 ## Motivation
 
-nixda started with the needs of magrathea, a different project of the author. magrathea manages Nebula networks.
-Its checks are large:
+nixda started with the needs of [magrathea](https://github.com/scm2342/magrathea), a different project of the
+author. magrathea manages Nebula networks. Its checks are large:
 
 - **85 checks, and 59 of them are NixOS VM tests.** Each VM test starts one or more virtual machines with QEMU. Thus
   each test needs `/dev/kvm`. Without KVM, QEMU emulates the CPU, and the tests are too slow.
