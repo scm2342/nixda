@@ -233,11 +233,16 @@ times a day, a small instance that you start before a run and stop after it is e
 its disk.
 
 The coordinator does not build: it receives the derivations, copies the inputs and outputs, and controls the
-workers. `t3a.small` (2 vCPU, 2 GiB) is enough for one user. Apply the example with:
+workers. `t3a.small` (2 vCPU, 2 GiB) is enough for one user, with swap. Apply the example with:
 
 ```sh
-tofu apply … -var coordinator_instance_type=t3a.small -var coordinator_volume_size=40
+tofu apply … -var coordinator_instance_type=t3a.small -var coordinator_volume_size=80
 ```
+
+- The store of the coordinator keeps the results and the inputs of the builds. A large project (many NixOS VM tests)
+  fills 40 GB in its first run; 80 GB is a good start.
+- A first run sends many builds at the same time, and 2 GiB of memory is not enough. Add swap to `coordinator.nix`:
+  `swapDevices = [ { device = "/var/lib/swapfile"; size = 4096; } ];`.
 
 - `coordinator_cpu_credits` is `standard` by default: when the CPU credits are empty, the instance is slow, but it
   does not cost more. Set `unlimited` if many copies at the same time make it too slow.

@@ -62,9 +62,10 @@ First run (2026-12-17), three findings:
 - CPU credits `standard` (the new variable `coordinator_cpu_credits`; the AWS default of `t3a` is `unlimited`). When
   the credits are empty, the instance is slow, but it costs no more (ADR-0002: cost safety before speed). Record of
   the conflict: many copies at the same time can use all credits. Then the operator can set `unlimited`.
-- Disk: the new variable `coordinator_volume_size` (default 100 GB, as before). The user sets 40 GB (about 3.80 USD
-  per month). The coordinator configuration sets `nix.settings.min-free` (5 GB) and `max-free` (15 GB): the Nix
-  daemon deletes old results when the disk is full. The results of nixda are not roots.
+- Disk: the new variable `coordinator_volume_size` (default 100 GB, as before). The user set 40 GB first; the first
+  run of the magrathea checks filled it (step f). Now 80 GB (about 6.40 USD per month), with 4 GiB of it for swap.
+  The coordinator configuration sets `nix.settings.min-free` (5 GB) and `max-free` (15 GB): the Nix daemon deletes
+  old results when the disk is full. The results of nixda are not roots.
 - No Elastic IP. The public address changes at each start; the clients use the fixed address in the Nebula network
   (§2.6). The instance keeps a public IPv4 address for its connections to the internet (the subnets have no NAT
   gateway); it costs 0.005 USD per hour while the instance runs.
@@ -139,11 +140,11 @@ nix run NIXDA#nixda-coordinator -- down
 
 | Item | Cost |
 |------|------|
-| Stopped coordinator (40 GB gp3) | about 3.80 USD per month |
+| Stopped coordinator (80 GB gp3) | about 6.40 USD per month |
 | Running coordinator (`t3a.small` and public IPv4) | about 0.027 USD per hour |
 | A full run of the magrathea checks | not measured; estimate 0.50 to 1 USD of spot workers |
 
-Example: 40 hours of the coordinator in one month and 10 full runs: about 15 USD. The budget of the account is
+Example: 40 hours of the coordinator in one month and 10 full runs: about 18 USD. The budget of the account is
 30 USD per month (the SCP `nixda-stop`).
 
 ## 4. Risks
