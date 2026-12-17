@@ -12,6 +12,8 @@ This directory keeps ideas that we possibly examine at a later time. An idea is 
 | [IDEA-0006](0006-coordinator-on-kubernetes.md) | The coordinator on Kubernetes | New | ADR-0007, ADR-0009 |
 | [IDEA-0007](0007-mcp-server.md) | An MCP server for debugging and development | Promoted (Phase 2) | ADR-0002, ADR-0004 |
 | [IDEA-0008](0008-coordinator-stops-itself.md) | The coordinator stops itself when it is idle | New | ADR-0002 |
+| [IDEA-0009](0009-small-downloads-on-the-coordinator.md) | The coordinator does small downloads itself | New | ADR-0002 |
+| [IDEA-0010](0010-pool-with-more-systems.md) | A pool with more than one system | New | None |
 
 ## Rules
 
