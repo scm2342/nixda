@@ -1,5 +1,7 @@
 # nixda
 
+<img src="docs/logo/nixda-logo.svg" alt="nixda!" width="360">
+
 nixda is a Nix remote builder and remote store that runs your builds on cloud VMs in your own account. Machines start
 when builds come in and stop when the builds are done. Users keep the normal Nix client: no plugin, no extra binary.
 

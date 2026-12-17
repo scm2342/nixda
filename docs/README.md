@@ -9,6 +9,7 @@
 | `nixda.pdf` | PDF of the presentation |
 | `presentation/build.py` | source of the presentation |
 | `presentation/build.sh` | builds the `.odp` and the `.pdf` |
+| `logo/` | the logo: `nixda-logo.svg` (also `-dark`), `nixda-icon.svg`, PNG files; `logo/README.md` |
 
 ## Change the presentation
 
