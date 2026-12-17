@@ -52,6 +52,10 @@ First run (2026-12-17), three findings:
 - 2 GiB memory are not sufficient ("unable to fork" after about 500 small builds): 4 GiB swap on the coordinator.
 - The isolation of the workers dropped DNS: the resolver of the VPC is on a private address. Fixed in the worker
   module (port 53 open for the build users, plans/02 §7.2); the worker image must be built and uploaded again.
+- Later findings: the Android SDK needs `i686-linux` (a second pool `i686`, IDEA-0010); a stale Maven hash in
+  magrathea (its bug); the disk was full (now 80 GB); the CPU credits of the `t3a.small` ran out (steal 50 to 70 %,
+  each copy to a worker was slow). The user set `coordinator_cpu_credits = "unlimited"`. Open: change the default
+  of the example and §2.1 after a full run with it.
 
 ## 2. Technical defaults (decided by the agent, 2026-12-12)
 
