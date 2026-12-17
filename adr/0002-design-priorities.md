@@ -29,3 +29,5 @@ example `minWorkers > 0`). Write each conflict down in the plans.
 ## Related ideas
 
 IDEA-0007 (an MCP server: it must not give more access than the CLI).
+IDEA-0008 (the coordinator stops itself: cost safety).
+IDEA-0009 (small downloads on the coordinator: the same isolation of the build users as on a worker).
