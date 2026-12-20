@@ -98,7 +98,7 @@ These are technical defaults (AGENTS.md). They replace the open points of the fi
 | d | The configuration of the new host (replaces step e of 10) | the evaluation, offline |
 | e | The first build through the new host, and one forced overflow (replaces step f of 10) | on AWS, with the agreement of the user |
 
-Status 2026-12-20: the steps a and b are done. The VM test `local-first` passes: a build of 45 s keeps its local
+Status 2026-12-20: the steps a to c are done. The VM test `local-first` passes: a build of 45 s keeps its local
 lease for 45 s (the output locks), and with one local slot and two connections, the second build goes to a worker.
 
 ## 4. Risks
