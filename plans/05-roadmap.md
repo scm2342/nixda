@@ -89,6 +89,13 @@ The detailed plan is 11. Questions 22 to 24 are decided (06).
 - The command `nixda-coordinator` (`up`, `down`, `status`); the access through the Nebula network of the user.
 - The first project: the checks of magrathea (remote store mode).
 
+## Phase 2d: a hybrid host that builds first (planned 2026-12-20)
+
+The detailed plan is 12. Question 25 is decided (06).
+
+- The pool option `overflowOnly`: the host builds while it has a free slot; the rest goes to EC2.
+- A fast host with KVM replaces box1 in steps e and f of 10.
+
 ## Phase 3: the remote builder mode and more (no release set)
 
 - The remote builder mode, if S-4 shows that the build hook is not sufficient (02 §3.3): the server side of the Nix

@@ -135,3 +135,11 @@ the decision. Do not renumber the questions.
 24. ~~**Where is the NixOS configuration of the small coordinator?** (11 §1 step e) Recommendation: a small flake
     next to the OpenTofu state.~~
     Decided 2026-12-12: a small flake next to the OpenTofu state, with the keys as files on the instance (11 §1).
+
+## Phase 2d (a hybrid host that builds first, 12)
+
+25. ~~**Which builds does a fast hybrid host send to EC2?** (12 §2.1; question 18) The filter of question 18 sends
+    each build with a feature of `requireAnyFeature` to EC2, also when the host has no load. Recommendation: the
+    host builds first; EC2 takes the builds for which the host has no free slot.~~
+    Decided 2026-12-20: local first, with an overflow to EC2 (the pool option `overflowOnly`, 12 §2.1).
+
