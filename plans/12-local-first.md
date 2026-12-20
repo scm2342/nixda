@@ -31,8 +31,6 @@ its own pool:
 - The pool `local` is an option (the user, 2026-12-20). Without it, a coordinator is as today: an EC2 coordinator
   that builds nothing, or a hybrid host that selects by feature (10 §2.1). nixda does not need local builds.
 - A pool `local` with one worker: the host. Its `maxJobs` is the number of builds on the host, for all clients.
-- The hook sends an accepted build to the host through a second entry to the Nix daemon of the host that has no
-  build hook (else the build comes back to nixda). The store is the same: no copy of the inputs and outputs.
 - The pools have an order. A build goes to the first pool that takes it and has a free slot. When the pool `local`
   is full, the build goes to the next pool (EC2), which starts a worker as today.
 - `services.nixda.localBuilds.maxJobs` of the Nix daemon stays more than 0, so that the host builds all builds
@@ -40,21 +38,59 @@ its own pool:
 - The features of the pool `local` are the features that the host has (for example `kvm`). A build that needs
   another feature goes to the next pool.
 
-Open points of the design (to decide before the code):
+### 2.1 A finding: no second entry to the Nix daemon of the host (2026-12-20)
 
-- The second entry: a Unix user with a forced command (`nix-daemon --stdio` with an empty `build-hook`) over SSH
-  to `localhost`, or a second socket. The first one uses the code path of a worker as it is.
-- The worker module on the coordinator host: the heartbeat and the dead-man check of a worker must not apply to
-  the host. A new provider `local` is probably cleaner than a `static` host with the address `localhost`.
-- The rule for a build in the queue when a local slot and a new EC2 worker become free at the same time.
-- A build that a client sends with `preferLocalBuild` does not ask the hook. It builds on the host and is not
-  counted.
+The first plan was: the hook sends a build of the pool `local` through a second entry to the Nix daemon of the
+host. The second entry has no build hook (SSH to `localhost`, or a second socket). This plan does not work:
+
+- nix-daemon locks the outputs of a derivation (the files `<output>.lock`) before it asks the hook. It keeps the
+  locks while the hook builds. A second entry to the same store must get the same locks: it waits forever.
+- The source of the pinned Nix (2.35, `derivation-building-goal.cc`) says the same: "we might need to use the
+  local store as a build remote, but that would cause a deadlock".
+
+### 2.2 Decisions (2026-12-20)
+
+These are technical defaults (AGENTS.md). They replace the open points of the first version of this plan.
+
+1. **A local lease.** The answer of nixda for a slot of the pool `local` is `local`. The hook then answers
+   `decline`, and nix-daemon builds on the host in the same connection. There is no second entry, no SSH and no
+   copy. nixda counts the build with a lease, as the build of a worker.
+2. **The end of a local lease.** The hook does not know when the local build ends: nix-daemon kills the hook after
+   each remote build. Thus the nixda daemon watches the output locks of the derivation:
+   - The lock files are `<output path>.lock`, or `<drv path>.<output>.lock` for an output with no known path
+     (floating content-addressed). nixda reads the output paths from the `.drv` file.
+   - When `/proc/locks` has the inode of the lock file, a process holds the lock. `stat` and `/proc/locks` need
+     no root.
+   - The lease ends when no process holds a lock and the lease is older than 10 s. It also ends when all outputs
+     are valid. (Between `decline` and the local build, nix-daemon releases the locks for a short time.)
+   - When the build cannot start (the connection has no free slot), nix-daemon releases the locks and asks the
+     hook again later. The lease ends. The next `try` gets a new lease.
+3. **The provider `local`.** It has one instance: the host. The instance is always ready. It gets no heartbeat
+   and no dead-man check. nixda does not start or terminate it. The cost guards (02 §6) do not count it. A pool of
+   the provider `local` has `minWorkers = maxWorkers = 1` (a configuration check).
+4. **amWilling.** The `try` of nix-daemon tells if the connection has a free local slot (S-4). Without a free slot
+   in the connection, nixda gives no slot of the pool `local`: the build goes to the next pool.
+5. **The order of the pools** is the order in the configuration. A build takes the first pool that takes it and
+   has a free slot. An older build in the queue gets a free slot first. When a local slot and a slot of an EC2
+   worker become free at the same time, the order decides: the local slot. A build that waits counts as demand for
+   the first pool that takes it and can start workers (the EC2 pool).
+6. **The signature.** A local build is a build of nix-daemon, not of the hook. Thus the host signs its builds
+   with `secret-key-files` (the signing key of nixda) when it has a pool `local`.
+7. **Builds that nixda does not count.** nixda does not count these builds on the host:
+   - the builds with `preferLocalBuild` (nix-daemon does not ask the hook)
+   - the builds when the nixda daemon does not run (10 §2.1)
+   - the builds of other Nix clients on the host
+
+   The limit of the host is `localBuilds.maxJobs` of each connection (§1). Thus `localBuilds.maxJobs` must be at least
+   `maxJobs` of the pool `local` (a configuration check), so that a connection can take a local lease.
+8. **A client with its own limit**: its limit of parallel builds must be more than the local slots, else
+   no build goes to EC2. This is a rule for the client. nixda does not check it.
 
 ## 3. Steps
 
 | Step | Content | Test |
 |------|---------|------|
-| a | The provider `local` and the second entry to the Nix daemon (§2) | a VM test: a build through the pool `local`, no copy, the signature |
+| a | The provider `local`, the local lease and its end (§2.2, 1 to 4, 6) | a VM test: a build through the pool `local`, no copy, the signature, the end of the lease |
 | b | The order of the pools: the first pool with a free slot | unit tests; a VM test: two connections, one local slot, the second build goes to a worker |
 | c | The documents: `docs/tutorial-home.md`, `examples/home/coordinator.nix` | the check `tutorial-home` |
 | d | The configuration of the new host (replaces step e of 10) | the evaluation, offline |
