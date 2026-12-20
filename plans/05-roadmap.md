@@ -93,7 +93,7 @@ The detailed plan is 11. Questions 22 to 24 are decided (06).
 
 The detailed plan is 12. Question 25 is decided (06).
 
-- The pool option `overflowOnly`: the host builds while it has a free slot; the rest goes to EC2.
+- The host is a worker of a pool `local`; nixda counts its builds for all connections. The rest goes to EC2.
 - A fast host with KVM replaces box1 in steps e and f of 10.
 
 ## Phase 3: the remote builder mode and more (no release set)

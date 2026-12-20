@@ -141,5 +141,6 @@ the decision. Do not renumber the questions.
 25. ~~**Which builds does a fast hybrid host send to EC2?** (12 §2.1; question 18) The filter of question 18 sends
     each build with a feature of `requireAnyFeature` to EC2, also when the host has no load. Recommendation: the
     host builds first; EC2 takes the builds for which the host has no free slot.~~
-    Decided 2026-12-20: local first, with an overflow to EC2 (the pool option `overflowOnly`, 12 §2.1).
+    Decided 2026-12-20: local first, with an overflow to EC2. The host is a worker of its own pool, and nixda counts
+    its builds (12 §2); a rule with `amWilling` of the hook protocol is not sufficient (12 §1).
 
