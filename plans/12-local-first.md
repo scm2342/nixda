@@ -28,6 +28,8 @@ Thus nixda must count the builds on the host itself, for all connections.
 nixda already counts the slots of each worker for all connections (the leases). Thus the host becomes a worker of
 its own pool:
 
+- The pool `local` is an option (the user, 2026-12-20). Without it, a coordinator is as today: an EC2 coordinator
+  that builds nothing, or a hybrid host that selects by feature (10 §2.1). nixda does not need local builds.
 - A pool `local` with one worker: the host. Its `maxJobs` is the number of builds on the host, for all clients.
 - The hook sends an accepted build to the host through a second entry to the Nix daemon of the host that has no
   build hook (else the build comes back to nixda). The store is the same: no copy of the inputs and outputs.
