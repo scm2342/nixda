@@ -95,6 +95,8 @@
           pkgs.runCommand "worker-aws-eval" { } "echo ${
             builtins.unsafeDiscardStringContext c.system.build.toplevel.drvPath
           } > $out";
+        # The image of the worker builds (nixos-26.11: the 4 GiB root file system had too few inodes).
+        worker-image-aws = self.packages.x86_64-linux.worker-image-aws;
         # The module of the coordinator with a pool of the provider aws: nixda checks the generated config.json.
         module-aws =
           let

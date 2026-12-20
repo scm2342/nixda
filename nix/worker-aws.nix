@@ -7,6 +7,9 @@
 
   ec2.efi = true;
   amazonImage.format = "raw";
+  # The 4 GiB root file system of nixos-26.11 has 245760 inodes; the worker system needs about 249000. An EC2 worker
+  # gets its own volume size (pool option volumeSize); the upload does not send the blocks of zeros.
+  virtualisation.diskSize = 8 * 1024;
   system.stateVersion = "26.05";
 
   # amazon-init executes the user data (a shell script, or a NixOS configuration with nixos-rebuild). The user data of

@@ -98,6 +98,8 @@ done. The release 0.2 waits for the user (tag and push).
   with `nixos-rebuild`). `worker-aws` turns it off, and the SSM agent also. The check `worker-aws` asserts this.
   `fetch-ec2-metadata` keeps a copy of the user data in `/etc/ec2-metadata/user-data` (only root can read it); this
   is the same exposure as the host key file.
+- The check `worker-image-aws` builds the image. The image has a root file system of 8 GiB: the 4 GiB of nixos-26.11
+  have too few inodes for the worker system.
 - The boot of the image: S-2 measured it (UEFI, 33 to 35 s). The image of nixda gets its first boot on AWS in step
   e (upload) or i. A local boot check in QEMU is optional work.
 
