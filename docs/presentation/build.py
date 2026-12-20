@@ -675,8 +675,8 @@ phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spik
            "builds), IAM Roles Anywhere, SSH rule follows a dynamic address; box1 waits.", SAND_LIGHT, AMBER),
           ("Phase 2c – 0.3", "Small EC2 coordinator", "Deployed: t3a.small that you stop and start, access "
            "through Nebula; worker DNS fix, swap, 80 GB; next: a full magrathea run.", SAND_LIGHT, AMBER),
-          ("Phase 2d – 0.3", "Host builds first", "Steps a–c done: pool local (local leases end with the output "
-           "locks), ordered pools with overflow to EC2; next: the new host, AWS test.", TEAL_LIGHT, TEAL),
+          ("Phase 2d – 0.3", "Host builds first", "Done: pool local (local leases end with the output locks), "
+           "ordered pools with overflow to EC2; test on AWS passed.", SAND_LIGHT, AMBER),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
            "coordinator on Kubernetes.", GREY_LIGHT, GREY)]
 for i, (p, t, d, f, l) in enumerate(phases):
@@ -689,7 +689,7 @@ for i, (p, t, d, f, l) in enumerate(phases):
 s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
-    "Concept: plans 01 to 12, ADR-0001 to ADR-0010, ideas 0001 to 0010",
+    "Concept: plans 01 to 12, ADR-0001 to ADR-0010, ideas 0001 to 0011",
     "Questions 1 to 25 decided; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
@@ -701,13 +701,12 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "Phase 2b (plan 10), steps a–d: hybrid host, Roles Anywhere, SSH rule, home tutorial; VM tests hybrid, "
     "roles-anywhere",
     "Phase 2c (plan 11): the small EC2 coordinator is deployed; fixes: worker DNS, swap, disk, i686 pool",
-    "Phase 2d (plan 12), steps a–c: pool local, ordered pools; VM test local-first",
+    "Phase 2d (plan 12), steps a–e: pool local, ordered pools; VM test local-first; test on AWS passed",
 ], size=14)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
-    "Push (you): gitea (force, after the history rewrite) and GitHub",
     "Phase 2c (you): CPU credits unlimited, client_cidrs = [], a full magrathea run",
-    "Phase 2d (you): the new host in your configuration, then the first build and one overflow on AWS",
+    "Release 0.3 (you): tag and push",
     "Phase 3: you decide the order",
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",
