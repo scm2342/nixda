@@ -13,7 +13,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
-DATE = "2026-12-12"
+DATE = "2026-12-20"
 FONT = "Liberation Sans"
 MONO = "Liberation Mono"
 
@@ -497,7 +497,8 @@ table(s, MARGIN, I(3.9), W - 2 * MARGIN, ["Transition", "When"], [
 s = new_slide("Scheduler and scaling", "plan 02 §4 – question 2")
 add_text(s, MARGIN, BODY_TOP, I(6.6), I(5.4), [
     "!Static scaling: on demand, 0 … maxWorkers",
-    "A build waits in the queue of the first pool with its system and all required features.",
+    "The pools have an order: a build goes to the first pool that takes it and has a free slot "
+    "(the pool local of the host first, then EC2; plan 12).",
     "A worker has maxJobs slots. One build uses one slot.",
     "New worker when the waiting builds are more than the free slots plus the slots of the workers that start.",
     "Stop after idleTimeout (default 10 min). minWorkers > 0 keeps workers ready (default 0).",
@@ -672,40 +673,41 @@ phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spik
            "metrics, nixda mcp; exit test on AWS passed (EC2 coordinator, FIS).", SAND_LIGHT, AMBER),
           ("Phase 2b – 0.3", "Coordinator at home", "Steps a–d done: hybrid host (requireAnyFeature, local "
            "builds), IAM Roles Anywhere, SSH rule follows a dynamic address; box1 waits.", SAND_LIGHT, AMBER),
-          ("Phase 2c – 0.3", "Small EC2 coordinator", "Steps a–e done: t3a.small that you stop and start "
-           "(nixda-coordinator up/down), access through Nebula; next: you deploy it for magrathea.", TEAL_LIGHT, TEAL),
+          ("Phase 2c – 0.3", "Small EC2 coordinator", "Deployed: t3a.small that you stop and start, access "
+           "through Nebula; worker DNS fix, swap, 80 GB; next: a full magrathea run.", SAND_LIGHT, AMBER),
+          ("Phase 2d – 0.3", "Host builds first", "Steps a–c done: pool local (local leases end with the output "
+           "locks), ordered pools with overflow to EC2; next: the new host, AWS test.", TEAL_LIGHT, TEAL),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
            "coordinator on Kubernetes.", GREY_LIGHT, GREY)]
 for i, (p, t, d, f, l) in enumerate(phases):
-    y = BODY_TOP + I(0.05 + 0.92 * i)
-    box(s, MARGIN, y, I(2.4), I(0.82), [p, t], fill=l, line=l, size=14, color=INK if l == AMBER else WHITE)
-    box(s, MARGIN + I(2.6), y, I(9.5), I(0.82), [d], fill=f, line=l, size=14, bold_first=False,
+    y = BODY_TOP + I(0.05 + 0.79 * i)
+    box(s, MARGIN, y, I(2.4), I(0.7), [p, t], fill=l, line=l, size=13, color=INK if l == AMBER else WHITE)
+    box(s, MARGIN + I(2.6), y, I(9.5), I(0.7), [d], fill=f, line=l, size=13, bold_first=False,
         align=PP_ALIGN.LEFT)
 
 # 21 Current state and next steps
 s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
-    "Concept: plans 01 to 11, ADR-0001 to ADR-0010, ideas 0001 to 0008",
-    "Questions 1 to 24 decided; spikes S-1 to S-5 done",
+    "Concept: plans 01 to 12, ADR-0001 to ADR-0010, ideas 0001 to 0010",
+    "Questions 1 to 25 decided; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
-    "Phase 2 (plan 09), steps a–i: boot data and host keys, nixda mcp, provider aws (fake EC2 tests), "
-    "the worker on AWS (VM test with a fake metadata service), image upload, cost guards, metrics, module and OpenTofu example",
+    "Phase 2 (plan 09), steps a–i: boot data, host keys, nixda mcp, provider aws, the worker on AWS, image "
+    "upload, cost guards, metrics, OpenTofu example",
     "Exit test on AWS passed (local VM and EC2 coordinator): start from zero, signed result, FIS notice → "
     "the build moves, idle → zero workers, nothing remains; cost < 1 USD",
     "Phase 2b (plan 10), steps a–d: hybrid host, Roles Anywhere, SSH rule, home tutorial; VM tests hybrid, "
     "roles-anywhere",
-    "Phase 2c (plan 11), steps a–e: small instance in the example, nixda-coordinator up/down/status, operator "
-    "policy, tutorial §8; your coordinator flake in ~/nixda-aws",
+    "Phase 2c (plan 11): the small EC2 coordinator is deployed; fixes: worker DNS, swap, disk, i686 pool",
+    "Phase 2d (plan 12), steps a–c: pool local, ordered pools; VM test local-first",
 ], size=14)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
-    "Release 0.2 (you: tag and push)",
-    "Phase 2c step f (you): push to gitea, tofu apply, NixdaOperator, keys and join token, deploy, "
-    "worker image; then the magrathea checks on AWS",
-    "Phase 2b: box1 waits",
+    "Push (you): gitea (force, after the history rewrite) and GitHub",
+    "Phase 2c (you): CPU credits unlimited, client_cidrs = [], a full magrathea run",
+    "Phase 2d (you): the new host in your configuration, then the first build and one overflow on AWS",
     "Phase 3: you decide the order",
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",
