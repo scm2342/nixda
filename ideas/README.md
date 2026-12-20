@@ -14,6 +14,7 @@ This directory keeps ideas that we possibly examine at a later time. An idea is 
 | [IDEA-0008](0008-coordinator-stops-itself.md) | The coordinator stops itself when it is idle | New | ADR-0002 |
 | [IDEA-0009](0009-small-downloads-on-the-coordinator.md) | The coordinator does small downloads itself | New | ADR-0002 |
 | [IDEA-0010](0010-pool-with-more-systems.md) | A pool with more than one system | New | None |
+| [IDEA-0011](0011-adopt-again-after-a-failed-list.md) | Adopt the workers again after a failed list | New | ADR-0009 |
 
 ## Rules
 

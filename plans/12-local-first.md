@@ -101,6 +101,11 @@ These are technical defaults (AGENTS.md). They replace the open points of the fi
 Status 2026-12-20: the steps a to c are done. The VM test `local-first` passes: a build of 45 s keeps its local
 lease for 45 s (the output locks), and with one local slot and two connections, the second build goes to a worker.
 
+Status 2026-12-20: the steps d and e are done. On AWS, with a host of 3 local slots: four builds of 120 s from four
+connections. Three builds kept their local leases for 120 s (the output locks). The fourth build went to an
+`m8i.2xlarge` spot worker and came back with the signature of nixda. Cost: about 0.03 USD. A finding about the
+start of the daemon: IDEA-0011.
+
 ## 4. Risks
 
 - A full run of large checks fills the local slots at once; the rest starts EC2 workers. The cost guards (02 §6)

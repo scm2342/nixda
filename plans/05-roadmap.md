@@ -96,6 +96,8 @@ The detailed plan is 12. Question 25 is decided (06).
 - The host is a worker of a pool `local`; nixda counts its builds for all connections. The rest goes to EC2.
 - A fast host with KVM replaces box1 in steps e and f of 10.
 
+Status 2026-12-20: the steps a to e of 12 are done. The test on AWS passed (12 §3).
+
 ## Phase 3: the remote builder mode and more (no release set)
 
 - The remote builder mode, if S-4 shows that the build hook is not sufficient (02 §3.3): the server side of the Nix
