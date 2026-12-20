@@ -1,13 +1,14 @@
 # Tutorial: a coordinator at home (hybrid host)
 
-This tutorial makes a NixOS host outside AWS a nixda coordinator, for example a home server. The workers still run on
-EC2, but only when they are needed: the host builds the small things itself, and sends the heavy builds (NixOS VM
-tests, large packages, everything that you mark) to spot instances.
+This tutorial makes a NixOS host outside AWS a nixda coordinator, for example a desktop computer or a home server.
+The workers still run on EC2, but only when they are needed: the host builds first, and only the builds for which
+it has no free slot go to spot instances.
 
 Compared with a coordinator on EC2 ([the AWS tutorial](tutorial-aws.md)):
 
 - No coordinator instance: no cost when nothing builds.
-- The host keeps building for itself (`localBuilds.maxJobs`). Builds for other systems (binfmt) stay local too.
+- The host builds first (the pool `local`). nixda counts these builds for all clients together. Builds for other
+  systems (binfmt) stay local too.
 - AWS credentials come from **IAM Roles Anywhere**: a certificate on the host, no long-lived AWS access key.
 - The host has a dynamic public address: nixda keeps the SSH rule of the workers at the current address.
 
@@ -86,8 +87,9 @@ Add nixda as a flake input of your host configuration (`inputs.nixda.url = "NIXD
     sshKeyFile = "/var/lib/nixda-secrets/worker-key";
     sshPublicKey = "ssh-ed25519 AAAA… nixda-workers"; # the content of worker-key.pub
 
-    # The host builds what no pool takes: small builds, other systems (binfmt). Also all builds when nixda stops.
-    localBuilds.maxJobs = 2;
+    # The build slots of the host: the pool local below has the same number. The host also builds everything when
+    # nixda stops, and the builds for other systems (binfmt).
+    localBuilds.maxJobs = 4;
 
     providers.aws = {
       region = "eu-central-1";
@@ -106,11 +108,18 @@ Add nixda as a flake input of your host configuration (`inputs.nixda.url = "NIXD
 
     pools = [
       {
+        # The host builds first. nixda counts its builds for all clients; when its slots are full, the next pool
+        # takes the build.
+        name = "local";
+        provider = "local";
+        features = [ "kvm" "nixos-test" "big-parallel" "benchmark" ]; # only the features that the host has
+        maxJobs = 4;
+      }
+      {
         name = "kvm";
         provider = "aws";
+        # "cloud" is not a feature of the host: a derivation that requires it always goes to EC2.
         features = [ "kvm" "nixos-test" "big-parallel" "benchmark" "cloud" ];
-        # Only these builds go to EC2: NixOS VM tests, large packages, and derivations that ask for "cloud".
-        requireAnyFeature = [ "kvm" "nixos-test" "big-parallel" "cloud" ];
         instanceTypes = [ "m8i.large" "m8i.xlarge" ];
         imageTag = "worker";
         maxWorkers = 2;
@@ -129,9 +138,23 @@ Add nixda as a flake input of your host configuration (`inputs.nixda.url = "NIXD
 }
 ```
 
-What goes to EC2 is the rule of `requireAnyFeature`: a build goes to the pool only if it requires one of these
-features. NixOS VM tests require `nixos-test` (and often `kvm`); large nixpkgs packages require `big-parallel`.
-Everything else stays on the host. `cloud` is a feature that only exists for you: see step 6.
+The pools have an order: a build goes to the first pool that takes it and has a free slot. Here the host takes
+up to four builds at the same time, from all clients together; the fifth build goes to EC2, and nixda starts a
+worker for it. A build that needs a feature that the host does not have (`cloud`, see step 6) always goes to EC2.
+
+nixda cannot count every build on the host. The builds with `preferLocalBuild`, the builds when the nixda daemon
+does not run, and the builds of the host itself are extra. `localBuilds.maxJobs` must be at least `maxJobs` of the
+pool `local`: it is the limit of each client connection, not of the host.
+
+**A slow host** (for example a small home server) should not build NixOS VM tests itself. Then leave out the pool
+`local`, and let EC2 take only the heavy builds with `requireAnyFeature` in the pool `kvm`:
+
+```nix
+requireAnyFeature = [ "kvm" "nixos-test" "big-parallel" "cloud" ];
+```
+
+A build goes to that pool only if it requires one of these features (NixOS VM tests require `nixos-test`, large
+nixpkgs packages require `big-parallel`). Everything else stays on the host (`localBuilds.maxJobs`).
 
 Deploy the host. Then, on the host:
 
@@ -156,11 +179,8 @@ The upload goes through your home connection: 2.5 GB, about 10 minutes or more.
 ## 6. Use it
 
 The users connect as described in [Use nixda](using.md). On the host itself, and for its other users, nothing
-changes: the Nix daemon decides for each build. A NixOS VM test goes to EC2:
-
-```sh
-nix build NIXDA#legacyPackages.x86_64-linux.e2e.quick
-```
+changes: the Nix daemon asks nixda for each build. `nixda status` shows the builds on the host as leases of the
+worker `local`, and the EC2 workers when the host is full.
 
 To send one of your own derivations to EC2, require the feature `cloud`:
 

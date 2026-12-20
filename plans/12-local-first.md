@@ -61,8 +61,10 @@ These are technical defaults (AGENTS.md). They replace the open points of the fi
      (floating content-addressed). nixda reads the output paths from the `.drv` file.
    - When `/proc/locks` has the inode of the lock file, a process holds the lock. `stat` and `/proc/locks` need
      no root.
-   - The lease ends when no process holds a lock and the lease is older than 10 s. It also ends when all outputs
-     are valid. (Between `decline` and the local build, nix-daemon releases the locks for a short time.)
+   - The lease ends when no process holds a lock and the lease is older than 10 s. (Between `decline` and the
+     local build, nix-daemon releases the locks for a short time.)
+   - When nixda cannot read the locks (for example no `/proc/locks`), the lease ends after 10 s. Then nixda counts
+     too few builds on the host, not too many.
    - When the build cannot start (the connection has no free slot), nix-daemon releases the locks and asks the
      hook again later. The lease ends. The next `try` gets a new lease.
 3. **The provider `local`.** It has one instance: the host. The instance is always ready. It gets no heartbeat
@@ -81,8 +83,8 @@ These are technical defaults (AGENTS.md). They replace the open points of the fi
    - the builds when the nixda daemon does not run (10 §2.1)
    - the builds of other Nix clients on the host
 
-   The limit of the host is `localBuilds.maxJobs` of each connection (§1). Thus `localBuilds.maxJobs` must be at least
-   `maxJobs` of the pool `local` (a configuration check), so that a connection can take a local lease.
+   The limit of the host is `localBuilds.maxJobs` of each connection (§1). Thus `localBuilds.maxJobs` must be at
+   least `maxJobs` of the pool `local` (a configuration check), so that a connection can take a local lease.
 8. **A client with its own limit**: its limit of parallel builds must be more than the local slots, else
    no build goes to EC2. This is a rule for the client. nixda does not check it.
 
@@ -95,6 +97,9 @@ These are technical defaults (AGENTS.md). They replace the open points of the fi
 | c | The documents: `docs/tutorial-home.md`, `examples/home/coordinator.nix` | the check `tutorial-home` |
 | d | The configuration of the new host (replaces step e of 10) | the evaluation, offline |
 | e | The first build through the new host, and one forced overflow (replaces step f of 10) | on AWS, with the agreement of the user |
+
+Status 2026-12-20: the steps a and b are done. The VM test `local-first` passes: a build of 45 s keeps its local
+lease for 45 s (the output locks), and with one local slot and two connections, the second build goes to a worker.
 
 ## 4. Risks
 

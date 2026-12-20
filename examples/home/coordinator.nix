@@ -11,8 +11,9 @@
     sshKeyFile = "/var/lib/nixda-secrets/worker-key";
     sshPublicKey = "ssh-ed25519 AAAA… nixda-workers"; # the content of worker-key.pub
 
-    # The host builds what no pool takes: small builds, other systems (binfmt). Also all builds when nixda stops.
-    localBuilds.maxJobs = 2;
+    # The build slots of the host: the pool local below has the same number. The host also builds everything when
+    # nixda stops, and the builds for other systems (binfmt).
+    localBuilds.maxJobs = 4;
 
     providers.aws = {
       region = "eu-central-1";
@@ -31,11 +32,18 @@
 
     pools = [
       {
+        # The host builds first. nixda counts its builds for all clients; when its slots are full, the next pool
+        # takes the build.
+        name = "local";
+        provider = "local";
+        features = [ "kvm" "nixos-test" "big-parallel" "benchmark" ]; # only the features that the host has
+        maxJobs = 4;
+      }
+      {
         name = "kvm";
         provider = "aws";
+        # "cloud" is not a feature of the host: a derivation that requires it always goes to EC2.
         features = [ "kvm" "nixos-test" "big-parallel" "benchmark" "cloud" ];
-        # Only these builds go to EC2: NixOS VM tests, large packages, and derivations that ask for "cloud".
-        requireAnyFeature = [ "kvm" "nixos-test" "big-parallel" "cloud" ];
         instanceTypes = [ "m8i.large" "m8i.xlarge" ];
         imageTag = "worker";
         maxWorkers = 2;

@@ -237,6 +237,11 @@ key of each new worker (ed25519) and the boot data; a provider gives the boot da
 A second provider `static` uses a fixed list of hosts that already exist (no start, no stop). The VM tests use it
 (refer to 07), and an operator can use it for own machines.
 
+A third provider `local` has one worker: the coordinator host (12 §2.2). It is not a provider of the Go interface:
+the daemon has the worker from the start, always ready, with no heartbeat. The hook answers `decline` for a slot of
+this pool, and nix-daemon builds on the host. The pools have an order: a build goes to the first pool that takes it
+and has a free slot.
+
 ## 9. Configuration
 
 The NixOS module writes one JSON file for `nixda serve`. A sketch of the options:
