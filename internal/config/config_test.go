@@ -122,3 +122,33 @@ func TestSSHRuleCheck(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 }
+
+func TestLocalPool(t *testing.T) {
+	local := Pool{Name: "local", Provider: ProviderLocal, System: "x86_64-linux", MaxJobs: 4}
+	c := awsConfig()
+	c.Pools = append([]Pool{local}, c.Pools...)
+	c.Defaults()
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if p := c.Pools[0]; p.MinWorkers != 1 || p.MaxWorkers != 1 || !p.Local() || p.Cloud() || !c.Pools[1].Cloud() {
+		t.Fatalf("pool %+v", p)
+	}
+	cases := map[string]func(*Config){
+		"exactly one worker": func(c *Config) { c.Pools[0].MaxWorkers = 2 },
+		"more than one pool of the provider local": func(c *Config) {
+			l := local
+			l.Name = "local2"
+			c.Pools = append(c.Pools, l)
+		},
+	}
+	for want, change := range cases {
+		c := awsConfig()
+		c.Pools = append([]Pool{local}, c.Pools...)
+		change(&c)
+		c.Defaults()
+		if err := c.Check(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error %v", want, err)
+		}
+	}
+}

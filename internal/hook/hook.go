@@ -95,7 +95,7 @@ func (h *Hook) Run(ctx context.Context, stdin io.Reader, stderr io.Writer) int {
 			return 1
 		}
 		resp, err := h.Daemon.Acquire(ctx, api.AcquireRequest{DrvPath: t.DrvPath, System: t.System,
-			Features: t.Features, Attempt: 1})
+			Features: t.Features, Attempt: 1, AmWilling: t.AmWilling != 0})
 		if err != nil && h.LocalBuilds {
 			// The host builds itself (plans/10 §2.1).
 			if !h.daemonDown {
@@ -131,6 +131,11 @@ func (h *Hook) Run(ctx context.Context, stdin io.Reader, stderr io.Writer) int {
 				}
 				logMsg(stderr, lvl, "nixda: %s", resp.Reason)
 			}
+			fmt.Fprint(stderr, "# decline\n")
+		case api.Local:
+			// A slot of the pool local (plans/12 §2.2): nix-daemon builds on this host; the daemon ends the lease.
+			logMsg(stderr, lvlTalkative, "nixda: %s builds on this host", t.DrvPath)
+			h.postponed = ""
 			fmt.Fprint(stderr, "# decline\n")
 		case api.Accept:
 			return h.build(ctx, r, stderr, settings, t, resp)

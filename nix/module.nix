@@ -18,8 +18,13 @@ let
         type = types.enum [
           "static"
           "aws"
+          "local"
         ];
         default = "static";
+        description = ''
+          The provider of the workers. local: the one worker is this host (plans/12 §2.2); put the pool first, so
+          that the host builds first and the next pools take the rest. It needs localBuilds.maxJobs.
+        '';
       };
       system = mkOption {
         type = types.str;
@@ -190,6 +195,8 @@ let
       exec ${cfg.package}/bin/nixda aws "$@"
     '';
   };
+
+  localPools = lib.filter (p: p.provider == "local") cfg.pools;
 
   userKeys = lib.concatMap (u: u.sshKeys) (lib.attrValues cfg.users);
   trustedUserKeys = lib.filter (k: k != null) (map (u: u.trustedPublicKey) (lib.attrValues cfg.users));
@@ -432,6 +439,16 @@ in
         assertion = lib.all (p: p.provider != "aws" || (p.imageId == null) != (p.imageTag == null)) cfg.pools;
         message = "services.nixda: set exactly one of imageId and imageTag in each pool of the provider aws.";
       }
+      {
+        assertion =
+          localPools == [ ]
+          || cfg.localBuilds.maxJobs == "auto"
+          || cfg.localBuilds.maxJobs >= (lib.head localPools).maxJobs;
+        message = ''
+          services.nixda: a pool of the provider local needs localBuilds.maxJobs (the slots of one connection to
+          nix-daemon) of at least its maxJobs (plans/12 §2.2).
+        '';
+      }
     ];
     environment.systemPackages = [ cfg.package ] ++ lib.optional (cfg.providers.aws != null) nixdaAws;
     environment.etc."nixda/config.json".source = json.generate "nixda-config.json" daemonConfig;
@@ -471,7 +488,9 @@ in
         ++ lib.concatMap (p: p.features) cfg.pools
       );
       trusted-public-keys = trustedUserKeys;
-    };
+    }
+    # The builds of the pool local are builds of nix-daemon, not of the hook: nix-daemon signs them (plans/12 §2.2).
+    // lib.optionalAttrs (localPools != [ ]) { secret-key-files = [ cfg.signingKeyFile ]; };
 
     systemd.services.nixda = {
       description = "nixda daemon";

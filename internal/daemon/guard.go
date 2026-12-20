@@ -93,7 +93,7 @@ func (d *Daemon) account(now time.Time) {
 		d.usageAt = now
 	}
 	for _, w := range d.workers {
-		if w.pool.Provider == "static" {
+		if !w.pool.Cloud() {
 			continue
 		}
 		from := d.usageAt

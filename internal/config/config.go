@@ -96,6 +96,15 @@ func InstanceVCPUs(t string) int {
 	return 4 * n
 }
 
+// ProviderLocal is the provider of the pool local: its one worker is the coordinator host (plans/12 §2.2).
+const ProviderLocal = "local"
+
+// Local tells if the pool is the pool of the host (the provider local).
+func (p *Pool) Local() bool { return p.Provider == ProviderLocal }
+
+// Cloud tells if the workers of the pool are cloud instances: the cost guards count only these (plans/02 §6).
+func (p *Pool) Cloud() bool { return p.Provider != "static" && !p.Local() }
+
 // MaxVCPUs returns the vCPUs of the largest instance type of the pool (0 for a pool without instance types).
 func (p *Pool) MaxVCPUs() int {
 	m := 0
@@ -243,6 +252,10 @@ func (c *Config) Defaults() {
 		def(&p.MaxLifetime, Duration(12*time.Hour))
 		def(&p.BootTimeout, Duration(5*time.Minute))
 		def(&p.HeartbeatMaxAge, Duration(15*time.Minute))
+		if p.Local() {
+			def(&p.MaxWorkers, 1)
+			def(&p.MinWorkers, 1)
+		}
 		if p.Provider == "aws" {
 			def(&p.Market, "spot")
 			def(&p.VolumeSize, 200)
@@ -263,6 +276,7 @@ func (c *Config) Check() error {
 		errs = append(errs, errors.New("sshKeyFile is empty"))
 	}
 	names := map[string]bool{}
+	locals := 0
 	for _, p := range c.Pools {
 		switch {
 		case p.Name == "":
@@ -292,6 +306,16 @@ func (c *Config) Check() error {
 			}
 		case "aws":
 			errs = append(errs, c.checkAWSPool(&p)...)
+		case ProviderLocal:
+			locals++
+			if p.MinWorkers != 1 || p.MaxWorkers != 1 {
+				errs = append(errs, fmt.Errorf("pool %s: a pool of the provider local has exactly one worker "+
+					"(minWorkers and maxWorkers 1)", p.Name))
+			}
+			if locals == 2 {
+				errs = append(errs, errors.New("more than one pool of the provider local: nixda counts the builds "+
+					"of the host in one pool"))
+			}
 		default:
 			errs = append(errs, fmt.Errorf("pool %s: unknown provider %q", p.Name, p.Provider))
 		}

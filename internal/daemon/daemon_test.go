@@ -732,3 +732,148 @@ func TestParseReport(t *testing.T) {
 		t.Fatal("no error for garbage")
 	}
 }
+
+type fakeLocks struct{ held bool }
+
+func (f *fakeLocks) Held([]string) bool { return f.held }
+
+// localConfig: the pool local (the host, one slot) before the cloud pool kvm (plans/12 §2.2).
+func localConfig() *config.Config {
+	c := testConfig()
+	c.Pools = append([]config.Pool{{Name: "local", Provider: config.ProviderLocal, System: "x86_64-linux",
+		Features: []string{"kvm", "nixos-test"}}}, c.Pools...)
+	c.Pools[1].MaxJobs = 1
+	c.Defaults()
+	return c
+}
+
+func willing(i int, f ...string) api.AcquireRequest {
+	r := reqF(i, f...)
+	r.AmWilling = true
+	return r
+}
+
+func newLocalEnv(t *testing.T) (*env, *fakeLocks) {
+	e := newEnv(t, localConfig())
+	l := &fakeLocks{}
+	e.d.Locks = l
+	return e, l
+}
+
+func localLeases(e *env) int {
+	for _, w := range e.d.Status().Workers {
+		if w.Pool == "local" {
+			return len(w.Leases)
+		}
+	}
+	return -1
+}
+
+func TestLocalPoolFirstThenOverflow(t *testing.T) {
+	e, _ := newLocalEnv(t)
+	if s := e.states(); s["ready"] != 1 {
+		t.Fatalf("states %v: the host is one ready worker", s)
+	}
+	r := mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+	if r.LeaseID == "" || r.Worker != nil {
+		t.Fatalf("response %+v", r)
+	}
+	// The local slot is full: the next build waits for the pool kvm, which launches a worker.
+	mustDecision(t, e.d.Acquire(willing(2, "kvm")), api.Postpone)
+	e.boot()
+	if len(e.p.launched) != 1 {
+		t.Fatalf("launched %v", e.p.launched)
+	}
+	mustDecision(t, e.d.Acquire(willing(2, "kvm")), api.Accept)
+}
+
+func TestLocalNeedsAmWilling(t *testing.T) {
+	e, _ := newLocalEnv(t)
+	// The connection of nix-daemon has no free local slot: the build goes to the next pool.
+	mustDecision(t, e.d.Acquire(reqF(1, "kvm")), api.Postpone)
+	if localLeases(e) != 0 {
+		t.Fatal("a local lease without amWilling")
+	}
+	e.boot()
+	mustDecision(t, e.d.Acquire(reqF(1, "kvm")), api.Accept)
+}
+
+func TestOnlyLocalPool(t *testing.T) {
+	cfg := localConfig()
+	cfg.Pools = cfg.Pools[:1]
+	e := newEnv(t, cfg)
+	e.d.Locks = &fakeLocks{}
+	mustDecision(t, e.d.Acquire(reqF(1, "kvm")), api.Postpone) // no free slot in the connection: ask again
+	mustDecision(t, e.d.Acquire(willing(2, "big-parallel")), api.Decline)
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+	mustDecision(t, e.d.Acquire(willing(3, "kvm")), api.Postpone)
+	e.d.Tick(e.ctx)
+	if len(e.p.launched) != 0 {
+		t.Fatalf("launched %v for the pool local", e.p.launched)
+	}
+}
+
+func TestLocalLeaseEndsWithTheLocks(t *testing.T) {
+	e, locks := newLocalEnv(t)
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+	// Without the locks, the lease stays for the grace time.
+	e.c.add(LocalLeaseGrace / 2)
+	e.d.Tick(e.ctx)
+	if localLeases(e) != 1 {
+		t.Fatal("the lease ended in the grace time")
+	}
+	// The build runs: nix-daemon holds the locks, longer than the lease timeout.
+	locks.held = true
+	for range 10 {
+		e.c.add(time.Minute)
+		e.d.Tick(e.ctx)
+	}
+	if localLeases(e) != 1 {
+		t.Fatal("the lease ended while the build runs")
+	}
+	locks.held = false
+	e.c.add(time.Second)
+	e.d.Tick(e.ctx)
+	if localLeases(e) != 0 {
+		t.Fatal("the lease did not end after the build")
+	}
+	mustDecision(t, e.d.Acquire(willing(2, "kvm")), api.Local)
+}
+
+func TestLocalWorkerIsNotProbedOrCounted(t *testing.T) {
+	cfg := localConfig()
+	cfg.Limits.MaxWorkers = 1
+	e := newEnv(t, cfg)
+	e.d.Locks = &fakeLocks{held: true}
+	e.pr.setDown("local", true)
+	for range 5 {
+		e.monitor()
+	}
+	e.c.add(24 * time.Hour) // longer than the idle timeout and the maximum lifetime
+	e.d.Tick(e.ctx)
+	if s := e.states(); s["ready"] != 1 || len(e.p.terminated) != 0 {
+		t.Fatalf("states %v, terminated %v: the host stays ready", s, e.p.terminated)
+	}
+	// The global limit of workers does not count the host.
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+	mustDecision(t, e.d.Acquire(willing(2, "kvm")), api.Postpone)
+	e.d.Tick(e.ctx)
+	if len(e.p.launched) != 1 {
+		t.Fatalf("launched %v", e.p.launched)
+	}
+}
+
+func TestOlderBuildGetsTheFreeLocalSlot(t *testing.T) {
+	e, locks := newLocalEnv(t)
+	locks.held = true
+	mustDecision(t, e.d.Acquire(willing(0, "kvm")), api.Local)
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Postpone)
+	e.c.add(time.Second)
+	mustDecision(t, e.d.Acquire(willing(2, "kvm")), api.Postpone)
+	e.c.add(LocalLeaseGrace)
+	locks.held = false
+	e.d.Tick(e.ctx) // the local build is done
+	// 2 asks first, but 1 is older and can also take the local slot.
+	mustDecision(t, e.d.Acquire(willing(2, "kvm")), api.Postpone)
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+}

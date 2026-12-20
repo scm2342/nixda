@@ -80,6 +80,7 @@
         worker-lost = pkgs.testers.runNixOSTest (import ./tests/worker-lost.nix { inherit pkgs self; });
         dead-man = pkgs.testers.runNixOSTest (import ./tests/dead-man.nix { inherit pkgs self; });
         hybrid = pkgs.testers.runNixOSTest (import ./tests/hybrid.nix { inherit pkgs self; });
+        local-first = pkgs.testers.runNixOSTest (import ./tests/local-first.nix { inherit pkgs self; });
         roles-anywhere = pkgs.testers.runNixOSTest (import ./tests/roles-anywhere.nix { inherit pkgs self; });
         aws-worker = pkgs.testers.runNixOSTest (import ./tests/aws-worker.nix { inherit pkgs self; });
         # The worker system on AWS: an evaluation check (the image has 2.5 GB; S-2 checked its boot).

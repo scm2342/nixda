@@ -20,7 +20,10 @@ import (
 const drv = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-x.drv"
 
 // daemonInput is what nix-daemon writes: settings, the try messages, then (after an accept) inputs and outputs.
-func daemonInput(tries int, withIO bool) []byte {
+func daemonInput(tries int, withIO bool) []byte { return daemonInputW(tries, withIO, 0) }
+
+// daemonInputW is daemonInput with the amWilling of each try.
+func daemonInputW(tries int, withIO bool, amWilling uint64) []byte {
 	var b nixwire.Buffer
 	b.Uint64(1)
 	b.String("builders")
@@ -31,7 +34,7 @@ func daemonInput(tries int, withIO bool) []byte {
 	b.Uint64(0)
 	for range tries {
 		b.String("try")
-		b.Uint64(0)
+		b.Uint64(amWilling)
 		b.String("x86_64-linux")
 		b.String(drv)
 		b.Strings([]string{"kvm"})
@@ -242,6 +245,21 @@ func TestDecline(t *testing.T) {
 	want := `@nix {"action":"msg","level":0,"msg":"nixda: no pool for aarch64-linux"}` + "\n# decline\n"
 	if out.String() != want {
 		t.Fatalf("output %q", out.String())
+	}
+}
+
+func TestLocalLeaseDeclines(t *testing.T) {
+	d := &fakeDaemon{acquire: []api.AcquireResponse{{Decision: api.Local, LeaseID: "l-1"}}}
+	h := newHook(d, &fakeRunner{}, &fakeSigner{})
+	h.LocalBuilds = true
+	var out bytes.Buffer
+	h.Run(context.Background(), bytes.NewReader(daemonInputW(2, false, 1)), &out)
+	if strings.Count(out.String(), "# decline\n") != 2 || strings.Contains(out.String(), "# accept") {
+		t.Fatalf("output %q: a local lease gives decline (nix-daemon builds)", out.String())
+	}
+	if len(d.acquired) != 2 || !d.acquired[0].AmWilling || len(d.released) != 0 {
+		t.Fatalf("acquired %+v, released %v: amWilling goes to the daemon; the hook releases nothing",
+			d.acquired, d.released)
 	}
 }
 

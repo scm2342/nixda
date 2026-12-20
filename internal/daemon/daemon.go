@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -24,6 +25,10 @@ import (
 
 // PermanentPause is the pause after a permanent launch error (plans/09 §2.1).
 const PermanentPause = 15 * time.Minute
+
+// LocalLeaseGrace is the minimum time of a local lease (plans/12 §2.2): between "decline" and the local build,
+// nix-daemon releases the output locks for a short time.
+const LocalLeaseGrace = 10 * time.Second
 
 // State is the state of a worker (plans/02 §5).
 type State string
@@ -59,15 +64,21 @@ type worker struct {
 }
 
 type lease struct {
-	id, worker, drv string
-	expires         time.Time
+	id, worker, drv  string
+	created, expires time.Time
 	// lost: the worker of the lease is lost; the renewal tells the hook to stop the build and move it.
 	lost bool
+	// local: a lease of the pool local; it ends when no process holds the output locks (locks).
+	local bool
+	locks []string
 }
 
 type entry struct {
+	// pool is the pool for the demand: the first pool of the build that can launch workers.
 	drv, pool   string
 	first, last time.Time
+	// pools are the names of all pools that can take the build.
+	pools []string
 }
 
 type poolState struct {
@@ -88,7 +99,9 @@ type Daemon struct {
 	providers map[string]provider.Provider
 	prober    Prober
 	log       *slog.Logger
-	kick      chan struct{}
+	// Locks tells if nix-daemon holds the output locks of a local build (ProcLocks in production).
+	Locks LockWatcher
+	kick  chan struct{}
 
 	mu      sync.Mutex
 	workers map[string]*worker
@@ -108,9 +121,14 @@ func New(cfg *config.Config, providers map[string]provider.Provider, prober Prob
 	log *slog.Logger) *Daemon {
 	d := &Daemon{cfg: cfg, now: now, providers: providers, prober: prober, log: log, kick: make(chan struct{}, 1),
 		workers: map[string]*worker{}, leases: map[string]*lease{}, queue: map[string]*entry{},
-		pools: map[string]*poolState{}}
-	for _, p := range cfg.Pools {
+		pools: map[string]*poolState{}, Locks: ProcLocks("/proc/locks")}
+	for i, p := range cfg.Pools {
 		d.pools[p.Name] = &poolState{}
+		if p.Local() {
+			// The host: always ready, no heartbeat, never launched or terminated (plans/12 §2.2).
+			w := d.addWorker(&cfg.Pools[i], provider.Instance{ID: "local", Pool: p.Name, Address: "localhost"}, "local")
+			w.state = Ready
+		}
 	}
 	return d
 }
@@ -182,49 +200,102 @@ func (d *Daemon) addWorker(pool *config.Pool, inst provider.Instance, id string)
 	return w
 }
 
-func (d *Daemon) matchPool(system string, features []string) *config.Pool {
+// candidates returns the pools that can take the build, in the order of the configuration (plans/12 §2.2). The pool
+// local takes a build only when the connection of nix-daemon has a free local slot (amWilling). local is true when a
+// pool local matches the build.
+func (d *Daemon) candidates(req api.AcquireRequest) (ps []*config.Pool, local bool) {
 	for i := range d.cfg.Pools {
-		if d.cfg.Pools[i].Matches(system, features) {
-			return &d.cfg.Pools[i]
+		p := &d.cfg.Pools[i]
+		if !p.Matches(req.System, req.Features) {
+			continue
 		}
+		if p.Local() {
+			local = true
+			if !req.AmWilling {
+				continue
+			}
+		}
+		ps = append(ps, p)
 	}
-	return nil
+	return ps, local
 }
 
-// Acquire is the request of the build hook for a slot.
+// olderWaits tells if an older build in the queue (asked again recently) can also take the pool: it gets the free
+// slot first. Locked.
+func (d *Daemon) olderWaits(e *entry, pool string, now time.Time) bool {
+	stale := d.cfg.Intervals.QueueStale.D()
+	for _, o := range d.queue {
+		if o != e && o.first.Before(e.first) && now.Sub(o.last) <= stale && slices.Contains(o.pools, pool) {
+			return true
+		}
+	}
+	return false
+}
+
+// Acquire is the request of the build hook for a slot. The build goes to the first pool that takes it and has a
+// free slot (plans/12 §2.2).
 func (d *Daemon) Acquire(req api.AcquireRequest) api.AcquireResponse {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.now()
-	pool := d.matchPool(req.System, req.Features)
-	if pool == nil {
+	cands, local := d.candidates(req)
+	if len(cands) == 0 {
+		if local {
+			// Only the pool local takes the build, and the connection has no free slot: nix-daemon asks again.
+			return api.AcquireResponse{Decision: api.Postpone}
+		}
 		return api.AcquireResponse{Decision: api.Decline, Reason: fmt.Sprintf(
 			"no pool of nixda builds %s with the features [%s]", req.System, strings.Join(req.Features, " "))}
 	}
+	// The demand goes to the first pool that can launch workers.
+	home := cands[0]
+	for _, p := range cands {
+		if !p.Local() {
+			home = p
+			break
+		}
+	}
 	e := d.queue[req.DrvPath]
-	if e == nil || e.pool != pool.Name {
-		e = &entry{drv: req.DrvPath, pool: pool.Name, first: now}
+	if e == nil || e.pool != home.Name {
+		e = &entry{drv: req.DrvPath, pool: home.Name, first: now}
 		d.queue[req.DrvPath] = e
 	}
 	e.last = now
-	stale := d.cfg.Intervals.QueueStale.D()
-	for _, o := range d.queue {
-		if o != e && o.pool == e.pool && o.first.Before(e.first) && now.Sub(o.last) <= stale {
-			d.wake()
-			return api.AcquireResponse{Decision: api.Postpone}
+	e.pools = e.pools[:0]
+	for _, p := range cands {
+		e.pools = append(e.pools, p.Name)
+	}
+	for _, p := range cands {
+		if d.olderWaits(e, p.Name, now) {
+			continue
+		}
+		if w := d.freeWorker(p.Name); w != nil {
+			return d.grant(req, p, w, now)
 		}
 	}
-	w := d.freeWorker(pool.Name)
-	if w == nil {
-		d.wake()
-		return api.AcquireResponse{Decision: api.Postpone, Reason: d.pools[pool.Name].limited}
+	d.wake()
+	return api.AcquireResponse{Decision: api.Postpone, Reason: d.pools[home.Name].limited}
+}
+
+// grant gives the build a slot of the worker w. Locked.
+func (d *Daemon) grant(req api.AcquireRequest, pool *config.Pool, w *worker, now time.Time) api.AcquireResponse {
+	l := &lease{id: newID("l-"), worker: w.id, drv: req.DrvPath, created: now,
+		expires: now.Add(d.cfg.Intervals.LeaseTimeout.D()), local: pool.Local()}
+	if l.local {
+		var err error
+		if l.locks, err = LockFiles(req.DrvPath); err != nil {
+			d.log.Warn("the output locks of a local build are unknown; the lease ends after the grace time",
+				"drv", req.DrvPath, "err", err)
+		}
 	}
-	l := &lease{id: newID("l-"), worker: w.id, drv: req.DrvPath, expires: now.Add(d.cfg.Intervals.LeaseTimeout.D())}
 	d.leases[l.id] = l
 	w.leases[l.id] = true
 	w.lastBusy = now
 	delete(d.queue, req.DrvPath)
 	d.log.Info("lease", "lease", l.id, "worker", w.id, "drv", req.DrvPath, "attempt", req.Attempt)
+	if l.local {
+		return api.AcquireResponse{Decision: api.Local, LeaseID: l.id}
+	}
 	return api.AcquireResponse{Decision: api.Accept, LeaseID: l.id, Worker: &api.WorkerRef{
 		ID:       w.id,
 		StoreURI: "ssh-ng://" + d.cfg.WorkerUser + "@" + w.inst.Address,
@@ -400,6 +471,20 @@ func (d *Daemon) plan() []action {
 	var acts []action
 	d.account(now)
 	for id, l := range d.leases {
+		if l.local {
+			if now.Sub(l.created) < LocalLeaseGrace || d.Locks.Held(l.locks) {
+				l.expires = now.Add(d.cfg.Intervals.LeaseTimeout.D())
+				continue
+			}
+			d.log.Info("local build done", "lease", id, "drv", l.drv)
+			delete(d.leases, id)
+			if w := d.workers[l.worker]; w != nil {
+				d.inc("nixda_builds_total", "pool", w.pool.Name, "outcome", "local")
+				delete(w.leases, id)
+				w.lastBusy = now
+			}
+			continue
+		}
 		if now.After(l.expires) {
 			d.log.Warn("lease expired", "lease", id, "worker", l.worker, "drv", l.drv)
 			delete(d.leases, id)
@@ -421,6 +506,9 @@ func (d *Daemon) plan() []action {
 	}
 	for _, w := range d.sortedWorkers() {
 		p := w.pool
+		if p.Local() {
+			continue // the host is always ready
+		}
 		switch w.state {
 		case Ready:
 			if now.Sub(w.created) > p.MaxLifetime.D() {
@@ -449,10 +537,10 @@ func (d *Daemon) plan() []action {
 	}
 	total, vcpus := 0, 0
 	for _, w := range d.workers {
-		if w.state == Booting || w.state == Ready {
+		if (w.state == Booting || w.state == Ready) && !w.pool.Local() {
 			total++
 		}
-		if w.pool.Provider != "static" && w.state != Lost {
+		if w.pool.Cloud() && w.state != Lost {
 			if v := config.InstanceVCPUs(w.inst.Type); v > 0 {
 				vcpus += v
 			} else {
@@ -467,7 +555,7 @@ func (d *Daemon) plan() []action {
 		p := &d.cfg.Pools[i]
 		ps := d.pools[p.Name]
 		total += ps.launching
-		if now.Before(ps.nextLaunch) {
+		if p.Local() || now.Before(ps.nextLaunch) {
 			continue
 		}
 		demand, capacity := 0, ps.launching*p.MaxJobs
@@ -500,7 +588,7 @@ func (d *Daemon) plan() []action {
 		if max := d.cfg.Limits.MaxWorkers; max > 0 && total+n > max {
 			n = max - total
 		}
-		pl := poolLimit{static: p.Provider == "static", vcpus: p.MaxVCPUs()}
+		pl := poolLimit{static: !p.Cloud(), vcpus: p.MaxVCPUs()}
 		ps.limited = ""
 		for range max(n, 0) {
 			if r := d.limit(pl, vcpus); r != "" {
@@ -642,7 +730,7 @@ func (d *Daemon) probe(ctx context.Context, sel func(*worker) bool, boot bool) {
 	d.mu.Lock()
 	var ws []*worker
 	for _, w := range d.workers {
-		if sel(w) && !w.probing {
+		if !w.pool.Local() && sel(w) && !w.probing {
 			w.probing = true
 			ws = append(ws, w)
 		}

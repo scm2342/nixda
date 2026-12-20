@@ -12,6 +12,9 @@ const (
 	Accept   Decision = "accept"
 	Postpone Decision = "postpone"
 	Decline  Decision = "decline"
+	// Local: a slot of the pool local (plans/12 §2.2). The hook answers "decline", and nix-daemon builds on the
+	// host. The daemon ends the lease when nix-daemon releases the output locks.
+	Local Decision = "local"
 )
 
 // AcquireRequest asks for a slot for one derivation.
@@ -21,6 +24,9 @@ type AcquireRequest struct {
 	Features []string `json:"features"`
 	// Attempt is 1 for the first build, more for a build that moves after an infrastructure failure.
 	Attempt int `json:"attempt"`
+	// AmWilling: the connection of nix-daemon has a free local build slot (the "try" of the hook protocol). Only
+	// then can the build go to the pool local.
+	AmWilling bool `json:"amWilling,omitempty"`
 }
 
 // WorkerRef tells the hook how to reach a worker.
