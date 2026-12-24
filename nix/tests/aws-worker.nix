@@ -83,6 +83,8 @@ in
     imds.wait_for_unit("fake-imds.service")
     worker1.wait_for_unit("nixda-worker-boot.service")
     coordinator.wait_for_unit("nixda.service")
+    # The client connects with ssh-ng: sshd can start after nixda.
+    coordinator.wait_for_open_port(22)
 
     with subtest("the boot data: host key, key of the coordinator, nix.conf, dead-man settings"):
         assert worker1.succeed("cat /etc/ssh/ssh_host_ed25519_key.pub").split()[1] == "${t.pub "worker1-host.pub"}".split()[1]

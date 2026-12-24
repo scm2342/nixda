@@ -15,6 +15,8 @@ in
   testScript = ''
     start_all()
     coordinator.wait_for_unit("nixda.service")
+    # The client connects with ssh-ng: sshd can start after nixda.
+    coordinator.wait_for_open_port(22)
     coordinator.wait_for_open_port(5000)
     for w in (worker1, worker2):
         w.wait_for_unit("sshd.service")
