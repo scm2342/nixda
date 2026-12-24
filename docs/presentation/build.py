@@ -13,7 +13,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
-DATE = "2026-12-20"
+DATE = "2026-12-24"
 FONT = "Liberation Sans"
 MONO = "Liberation Mono"
 
@@ -689,8 +689,8 @@ for i, (p, t, d, f, l) in enumerate(phases):
 s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
-    "Concept: plans 01 to 12, ADR-0001 to ADR-0010, ideas 0001 to 0011",
-    "Questions 1 to 25 decided; spikes S-1 to S-5 done",
+    "Concept: plans 01 to 12, ADR-0001 to ADR-0010, ideas 0001 to 0012",
+    "Questions 1 to 25 decided, 26 open; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
@@ -701,16 +701,17 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "Phase 2b (plan 10), steps a–d: hybrid host, Roles Anywhere, SSH rule, home tutorial; VM tests hybrid, "
     "roles-anywhere",
     "Phase 2c (plan 11): the small EC2 coordinator is deployed; fixes: worker DNS, swap, disk, i686 pool",
-    "Phase 2d (plan 12), steps a–e: pool local, ordered pools; VM test local-first; test on AWS passed",
+    "Phase 2d (plan 12), steps a–e: pool local, ordered pools; test on AWS passed; fix: no-locks",
 ], size=14)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
     "Phase 2c (you): CPU credits unlimited, client_cidrs = [], a full magrathea run",
-    "Release 0.3 (you): tag and push",
+    "Question 26 (you): the slow copy of the inputs to EC2 workers (IDEA-0012)",
     "Phase 3: you decide the order",
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",
     "The internal hook protocol of Nix changes → pinned Nix, VM tests",
+    "Home connection: each new worker gets the inputs again → IDEA-0012",
 ], size=16)
 
 out = sys.argv[1] if len(sys.argv) > 1 else "nixda.pptx"
