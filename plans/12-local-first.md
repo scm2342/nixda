@@ -67,6 +67,9 @@ These are technical defaults (AGENTS.md). They replace the open points of the fi
      too few builds on the host, not too many.
    - When the build cannot start (the connection has no free slot), nix-daemon releases the locks and asks the
      hook again later. The lease ends. The next `try` gets a new lease.
+   - Changed (2026-12-24, §5): a local lease can end with no process that held its locks at any time. Then the
+     next requests of the same build skip the pool `local` for 30 minutes, if another pool takes the build. The
+     build then goes to the next pool. The metric outcome of such a lease is `no-locks`.
 3. **The provider `local`.** It has one instance: the host. The instance is always ready. It gets no heartbeat
    and no dead-man check. nixda does not start or terminate it. The cost guards (02 §6) do not count it. A pool of
    the provider `local` has `minWorkers = maxWorkers = 1` (a configuration check).
@@ -112,3 +115,21 @@ start of the daemon: IDEA-0011.
   are the limit.
 - The home connection: each EC2 build copies its inputs from the host or from the substituters of the worker (10).
 - The builds of all users run on the host. The users of nixda are not `trusted-users` (02 §7.1).
+
+## 5. Findings of a large run (2026-12-24)
+
+A full check of Magrathea through the host: about 2561 builds of one client connection in 137 minutes. The pool
+`local` had 3 slots. The pool `kvm` had 4 workers with 2 slots each. All builds passed. The journal of nixda shows:
+
+- 57 builds went to EC2 workers. Each build had one lease (attempt 1). No lease expired, and no build came back to
+  the host. The client log showed a second `building` line for each of these builds. That line is the start of the
+  build on the worker, after the copy of the inputs. (Nix sends the activities of the worker to the client.)
+- The copy of the inputs took 10 to 34 minutes for each build. For two builds it took about 100 minutes: their
+  inputs are large and are not on `cache.nixos.org`. The host copied these inputs to empty workers through the home
+  connection (§4). nixda does not show this phase. Refer to IDEA-0012 and question 26.
+- 87 of 164 local leases ended after the grace time with no output locks at any time. For 29 builds, nix-daemon
+  asked again 2 to 4 times. Each time, nixda gave the pool `local`. 7 of these builds waited 7 to 22 minutes before
+  they went to EC2.
+- The cause: the connection had no free build slot after the decline. Builds that nixda does not count (§2.2, 7)
+  fill the slots of the connection. Also, nix-daemon can give `amWilling` to more requests than it has free slots.
+  The fix is in §2.2, 2 (`no-locks`).

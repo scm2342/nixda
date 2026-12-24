@@ -840,6 +840,61 @@ func TestLocalLeaseEndsWithTheLocks(t *testing.T) {
 	mustDecision(t, e.d.Acquire(willing(2, "kvm")), api.Local)
 }
 
+// A local lease without the output locks: nix-daemon had no free build slot after the decline (builds that nixda
+// does not count fill its slots). It asks again later; this time the build goes to the next pool (plans/12 §2.2).
+func TestLocalBuildThatDidNotStartGoesToTheNextPool(t *testing.T) {
+	e, _ := newLocalEnv(t)
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+	e.c.add(LocalLeaseGrace + time.Second)
+	e.d.Tick(e.ctx)
+	if localLeases(e) != 0 {
+		t.Fatal("the lease did not end after the grace time")
+	}
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Postpone)
+	e.boot()
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Accept)
+	// Other builds still go to the host first.
+	mustDecision(t, e.d.Acquire(willing(2, "kvm")), api.Local)
+}
+
+func TestLocalSkipExpires(t *testing.T) {
+	e, _ := newLocalEnv(t)
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+	e.c.add(LocalLeaseGrace + time.Second)
+	e.d.Tick(e.ctx)
+	e.c.add(LocalSkipTime)
+	e.d.Tick(e.ctx)
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+}
+
+// A local build that took the locks (it ran) gets the host again when nix-daemon asks again for it.
+func TestLocalBuildThatRanStaysLocal(t *testing.T) {
+	e, locks := newLocalEnv(t)
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+	locks.held = true
+	e.c.add(time.Second)
+	e.d.Tick(e.ctx)
+	locks.held = false
+	e.c.add(LocalLeaseGrace)
+	e.d.Tick(e.ctx)
+	if localLeases(e) != 0 {
+		t.Fatal("the lease did not end after the build")
+	}
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+}
+
+// Without another pool, the build stays on the host.
+func TestLocalSkipNeedsAnotherPool(t *testing.T) {
+	cfg := localConfig()
+	cfg.Pools = cfg.Pools[:1]
+	e := newEnv(t, cfg)
+	e.d.Locks = &fakeLocks{}
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+	e.c.add(LocalLeaseGrace + time.Second)
+	e.d.Tick(e.ctx)
+	mustDecision(t, e.d.Acquire(willing(1, "kvm")), api.Local)
+}
+
 func TestLocalWorkerIsNotProbedOrCounted(t *testing.T) {
 	cfg := localConfig()
 	cfg.Limits.MaxWorkers = 1

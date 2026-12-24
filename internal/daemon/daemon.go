@@ -30,6 +30,10 @@ const PermanentPause = 15 * time.Minute
 // nix-daemon releases the output locks for a short time.
 const LocalLeaseGrace = 10 * time.Second
 
+// LocalSkipTime: after a local lease without the output locks (nix-daemon had no free build slot), the next requests
+// of the same build skip the pool local for this time (plans/12 §2.2).
+const LocalSkipTime = 30 * time.Minute
+
 // State is the state of a worker (plans/02 §5).
 type State string
 
@@ -71,6 +75,8 @@ type lease struct {
 	// local: a lease of the pool local; it ends when no process holds the output locks (locks).
 	local bool
 	locks []string
+	// held: nix-daemon held the output locks at least once (the local build started).
+	held bool
 }
 
 type entry struct {
@@ -107,9 +113,12 @@ type Daemon struct {
 	workers map[string]*worker
 	leases  map[string]*lease
 	queue   map[string]*entry
-	pools   map[string]*poolState
-	usage   usage
-	usageAt time.Time
+	// skipLocal: builds whose local lease ended without the output locks, and the time until which their requests
+	// skip the pool local (LocalSkipTime).
+	skipLocal map[string]time.Time
+	pools     map[string]*poolState
+	usage     usage
+	usageAt   time.Time
 	// The metrics (counters) and the spot prices (USD per hour, by instance type).
 	counters map[metricKey]float64
 	prices   map[string]float64
@@ -121,7 +130,8 @@ func New(cfg *config.Config, providers map[string]provider.Provider, prober Prob
 	log *slog.Logger) *Daemon {
 	d := &Daemon{cfg: cfg, now: now, providers: providers, prober: prober, log: log, kick: make(chan struct{}, 1),
 		workers: map[string]*worker{}, leases: map[string]*lease{}, queue: map[string]*entry{},
-		pools: map[string]*poolState{}, Locks: ProcLocks("/proc/locks")}
+		skipLocal: map[string]time.Time{},
+		pools:     map[string]*poolState{}, Locks: ProcLocks("/proc/locks")}
 	for i, p := range cfg.Pools {
 		d.pools[p.Name] = &poolState{}
 		if p.Local() {
@@ -216,6 +226,10 @@ func (d *Daemon) candidates(req api.AcquireRequest) (ps []*config.Pool, local bo
 			}
 		}
 		ps = append(ps, p)
+	}
+	if until, ok := d.skipLocal[req.DrvPath]; ok && d.now().Before(until) &&
+		slices.ContainsFunc(ps, func(p *config.Pool) bool { return !p.Local() }) {
+		ps = slices.DeleteFunc(ps, func(p *config.Pool) bool { return p.Local() })
 	}
 	return ps, local
 }
@@ -470,16 +484,37 @@ func (d *Daemon) plan() []action {
 	now := d.now()
 	var acts []action
 	d.account(now)
+	for drv, until := range d.skipLocal {
+		if !now.Before(until) {
+			delete(d.skipLocal, drv)
+		}
+	}
 	for id, l := range d.leases {
 		if l.local {
-			if now.Sub(l.created) < LocalLeaseGrace || d.Locks.Held(l.locks) {
+			if d.Locks.Held(l.locks) {
+				l.held = true
 				l.expires = now.Add(d.cfg.Intervals.LeaseTimeout.D())
 				continue
 			}
-			d.log.Info("local build done", "lease", id, "drv", l.drv)
+			if now.Sub(l.created) < LocalLeaseGrace {
+				l.expires = now.Add(d.cfg.Intervals.LeaseTimeout.D())
+				continue
+			}
+			outcome := "local"
+			if l.held {
+				d.log.Info("local build done", "lease", id, "drv", l.drv)
+			} else {
+				// No output locks for the whole lease: in most cases nix-daemon had no free build slot after the
+				// decline (builds that nixda does not count fill them), and it asks again later. Then the build
+				// goes to the next pool (plans/12 §2.2). A very short build can also end between two ticks.
+				outcome = "no-locks"
+				d.skipLocal[l.drv] = now.Add(LocalSkipTime)
+				d.log.Info("local lease without the output locks; the next request of the build skips the pool local",
+					"lease", id, "drv", l.drv)
+			}
 			delete(d.leases, id)
 			if w := d.workers[l.worker]; w != nil {
-				d.inc("nixda_builds_total", "pool", w.pool.Name, "outcome", "local")
+				d.inc("nixda_builds_total", "pool", w.pool.Name, "outcome", outcome)
 				delete(w.leases, id)
 				w.lastBusy = now
 			}
