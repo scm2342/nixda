@@ -26,3 +26,5 @@ also runs builds of different users; a long-lived worker collects state.
 IDEA-0004 (ready workers that are stopped, not terminated: conflicts with "disposable").
 IDEA-0006 (the coordinator on Kubernetes: easier, because the coordinator keeps no state except the store).
 IDEA-0011 (adopt the workers again after a failed list: else `Reconcile` terminates the running workers).
+IDEA-0012 (a fast and visible copy of the inputs: a new worker has an empty store, so the host copies the inputs
+again for each worker).

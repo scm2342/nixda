@@ -144,3 +144,13 @@ the decision. Do not renumber the questions.
     Decided 2026-12-20: local first, with an overflow to EC2. The host is a worker of its own pool, and nixda counts
     its builds (12 §2); a rule with `amWilling` of the hook protocol is not sufficient (12 §1).
 
+26. **What does nixda do first about the slow copy of the inputs to EC2 workers?** (12 §5; IDEA-0012) A coordinator
+    outside AWS copies each input that is not on `cache.nixos.org` through its own connection. It copies the inputs
+    again for each new worker. Options:
+    1. Show the copy in `nixda status`, and a metric.
+    2. Prefer the worker that already has the inputs.
+    3. A binary cache in an S3 bucket in the region of the workers (an AWS resource that costs money).
+    4. A rule for the client: builds with large inputs get a feature that only the pool `local` has.
+
+    Recommendation: option 1 first (small, no cost). Option 4 at once for the Android builds of Magrathea. Then
+    decide option 3 with the measurements of option 1.
