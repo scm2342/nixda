@@ -13,7 +13,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
-DATE = "2026-12-24"
+DATE = "2026-12-25"
 FONT = "Liberation Sans"
 MONO = "Liberation Mono"
 
@@ -689,8 +689,8 @@ for i, (p, t, d, f, l) in enumerate(phases):
 s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
-    "Concept: plans 01 to 12, ADR-0001 to ADR-0010, ideas 0001 to 0012",
-    "Questions 1 to 25 decided, 26 open; spikes S-1 to S-5 done",
+    "Concept: plans 01–12, ADR-0001–0010, ideas 0001–0013",
+    "Questions 1 to 25 decided, 26 to 28 open; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
@@ -706,12 +706,12 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
     "Phase 2c (you): CPU credits unlimited, client_cidrs = [], a full magrathea run",
-    "Question 26 (you): the slow copy of the inputs to EC2 workers (IDEA-0012)",
+    "Questions 26–28 (you): S3 cache first, then a coordinator in AWS that starts on demand (IDEA-0012, 0013)",
     "Phase 3: you decide the order",
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",
     "The internal hook protocol of Nix changes → pinned Nix, VM tests",
-    "Home connection: each new worker gets the inputs again → IDEA-0012",
+    "Home connection: each new worker gets the inputs again → IDEA-0012, IDEA-0013",
 ], size=16)
 
 out = sys.argv[1] if len(sys.argv) > 1 else "nixda.pptx"

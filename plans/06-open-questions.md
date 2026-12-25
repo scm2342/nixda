@@ -152,5 +152,29 @@ the decision. Do not renumber the questions.
     3. A binary cache in an S3 bucket in the region of the workers (an AWS resource that costs money).
     4. A rule for the client: builds with large inputs get a feature that only the pool `local` has.
 
-    Recommendation: option 1 first (small, no cost). Option 4 at once for the Android builds of Magrathea. Then
-    decide option 3 with the measurements of option 1.
+    Recommendation (changed 2026-12-25, IDEA-0013): option 3 first. It is also the first step to a coordinator in
+    AWS that starts on demand (IDEA-0013). Option 1 next, to measure the copy. Option 4 at once for the Android
+    builds of Magrathea.
+
+## IDEA-0013 (a coordinator in AWS that starts on demand)
+
+27. **Does a host at home still build first when the coordinator is in AWS?** (IDEA-0013; 12) The coordinator in
+    AWS cannot use the CPUs of a host at home. Options:
+    1. No. Each client builds locally only with its own `max-jobs`. nixda builds the rest on EC2.
+    2. The client also lists the host at home as a normal remote builder of Nix (no nixda).
+    3. The host at home keeps its own coordinator for its own builds (12), and it uses the coordinator in AWS for
+       the overflow.
+
+    Recommendation: option 1. It is the simplest. The scheduler of Nix for more than one builder is weak, and
+    option 3 keeps a special host.
+
+28. **Which AWS credentials does a client use to start the coordinator?** (IDEA-0013) The `ProxyCommand` runs in
+    nix-daemon as root, with no login of a user. Options:
+    1. IAM Roles Anywhere with one certificate for each client host (as 10), with a role that can only start and
+       find the one instance.
+    2. A small HTTPS endpoint (for example an AWS Lambda function URL) that starts the instance. The client needs
+       only a token.
+    3. The profile `nixda-operator` of the user (Identity Center). The login expires, and nix-daemon cannot do the
+       login.
+
+    Recommendation: option 1. It operates already on the home coordinator (10), and it needs no new AWS service.
