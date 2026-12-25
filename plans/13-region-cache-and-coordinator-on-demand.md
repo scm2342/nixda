@@ -23,6 +23,9 @@ part 1. Part 2 is an outline (§3): its design follows after part 1.
 | e | The documents: `docs/tutorial-aws.md`, `docs/tutorial-home.md` | the checks `tutorial-aws`, `tutorial-home` |
 | f | The user: `tofu apply`, the upload of the worker image, the deploy, a run of the magrathea checks, a comparison with 12 §5 | on AWS (only with the agreement of the user) |
 
+Status 2026-12-26: step a done. The test runs `cache` and `no-cache` of the OpenTofu example pass. The SCP
+`nixda-services` of the account of the user permits no S3 actions: the user adds `s3:*` before `tofu apply`.
+
 ## 2. Part 1: the cache in the region (technical defaults, decided by the agent, 2026-12-25)
 
 ### 2.1 The bucket
@@ -42,11 +45,14 @@ part 1. Part 2 is an outline (§3): its design follows after part 1.
 
 ### 2.2 The worker
 
-- The boot data gets two optional fields: `substituters` and `trustedPublicKeys`. A worker image without the
-  fields ignores them. Thus the format stays at version 1.
-- `nixda worker boot` writes the fields to `/run/nixda/nix.conf` as `extra-substituters` and
-  `extra-trusted-public-keys`. The `nix.conf` of the worker includes this file (`!include`). Then the worker starts
-  nix-daemon again.
+- The boot data gets two optional fields: `substituters` and `trustedPublicKeys`. The coordinator sends them only
+  with a cache. Thus the format stays at version 1.
+- A worker image older than the fields refuses boot data with them (unknown fields are an error). Thus the operator
+  uploads the new worker image first, and then sets the cache.
+- `nixda worker boot` writes the fields to `/run/nixda-worker/nix.conf` as `extra-substituters` and
+  `extra-trusted-public-keys`. This file has `max-jobs` and `cores` already, and the `nix.conf` of the worker
+  includes it. `nixda worker boot` runs before nix-daemon. Thus nix-daemon needs no restart.
+- Each value must be one word (an HTTP URL, or `<name>:<key>`): the boot data goes into `nix.conf`.
 - The worker reads the cache with `cache_read_url`, as a normal HTTP binary cache. It does not need the S3 support
   of Nix.
 - `cache.nixos.org` stays the first substituter.

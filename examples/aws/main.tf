@@ -1,6 +1,7 @@
 # An example of the AWS resources of a nixda coordinator (plans/03 §5, §6; plans/09 step h): a VPC with one public
 # subnet in each zone, the security groups of the coordinator and of the workers, the IAM role of the coordinator
-# with the policy coordinator-policy.json.tftpl, and (optional) the coordinator as an EC2 instance.
+# with the policy coordinator-policy.json.tftpl, (optional) the coordinator as an EC2 instance, and (optional) a binary
+# cache in an S3 bucket for the workers (plans/13 §2.1).
 #
 #   tofu init && tofu apply -var coordinator_id=nixda-1 -var 'client_cidrs=["203.0.113.0/24"]'
 #
@@ -105,6 +106,21 @@ variable "coordinator_cpu_credits" {
     The CPU credits of a burstable coordinator type (t3a, t4g; plans/11 §2.1): standard (slow when the credits are
     empty, no extra cost) or unlimited. Not used for other types.
   EOT
+}
+
+variable "cache_bucket" {
+  type        = bool
+  default     = false
+  description = <<-EOT
+    A binary cache in an S3 bucket in the region (plans/13 §2.1): the coordinator copies the inputs and the results
+    to it, the workers substitute from it through a gateway endpoint of the VPC. The account must permit s3:*.
+  EOT
+}
+
+variable "cache_expiry_days" {
+  type        = number
+  default     = 30
+  description = "The bucket deletes each path (narinfo and NAR) this number of days after its copy."
 }
 
 provider "aws" {
@@ -268,7 +284,13 @@ resource "aws_iam_role_policy" "coordinator" {
       Effect   = "Allow"
       Action   = ["ec2:AuthorizeSecurityGroupIngress", "ec2:RevokeSecurityGroupIngress"]
       Resource = aws_security_group.worker.arn
-    }] : s if var.ssh_rule])
+      }] : s if var.ssh_rule], [for b in aws_s3_bucket.cache : {
+      Sid    = "CopyToTheCache"
+      Effect = "Allow"
+      Action = ["s3:PutObject", "s3:GetObject", "s3:ListBucket", "s3:GetBucketLocation", "s3:AbortMultipartUpload",
+      "s3:ListMultipartUploadParts"]
+      Resource = [b.arn, "${b.arn}/*"]
+    }])
   }))
 }
 
@@ -278,6 +300,95 @@ locals {
     account     = data.aws_caller_identity.current.account_id
     coordinator = var.coordinator_id
   }))
+}
+
+# The binary cache in the region (plans/13 §2.1): only with cache_bucket.
+resource "aws_s3_bucket" "cache" {
+  count  = var.cache_bucket ? 1 : 0
+  bucket = "nixda-${var.coordinator_id}-cache-${data.aws_caller_identity.current.account_id}"
+  # A cache: tofu destroy deletes it with its objects.
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "cache" {
+  count                   = var.cache_bucket ? 1 : 0
+  bucket                  = aws_s3_bucket.cache[0].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "cache" {
+  count  = var.cache_bucket ? 1 : 0
+  bucket = aws_s3_bucket.cache[0].id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+# The rule deletes the narinfo files and the NARs. It keeps nix-cache-info (about 50 bytes): each narinfo has more than
+# 128 bytes. A lifecycle rule cannot select by name, except by prefix.
+resource "aws_s3_bucket_lifecycle_configuration" "cache" {
+  count  = var.cache_bucket ? 1 : 0
+  bucket = aws_s3_bucket.cache[0].id
+  rule {
+    id     = "expire-paths"
+    status = "Enabled"
+    filter {
+      object_size_greater_than = 128
+    }
+    expiration {
+      days = var.cache_expiry_days
+    }
+  }
+  rule {
+    id     = "abort-incomplete-uploads"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
+# Priority 50: the workers ask cache.nixos.org (40) first.
+resource "aws_s3_object" "cache_info" {
+  count        = var.cache_bucket ? 1 : 0
+  bucket       = aws_s3_bucket.cache[0].id
+  key          = "nix-cache-info"
+  content      = "StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 50\n"
+  content_type = "text/x-nix-cache-info"
+}
+
+# The workers reach S3 through the gateway endpoint: no cost for the endpoint and for the traffic in the region.
+resource "aws_vpc_endpoint" "s3" {
+  count             = var.cache_bucket ? 1 : 0
+  vpc_id            = aws_vpc.nixda.id
+  service_name      = "com.amazonaws.${var.region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.public.id]
+}
+
+# The workers read without credentials, only through the endpoint (aws:SourceVpce: not a public policy). Without
+# s3:ListBucket, a missing path gives 403, not 404.
+resource "aws_s3_bucket_policy" "cache" {
+  count  = var.cache_bucket ? 1 : 0
+  bucket = aws_s3_bucket.cache[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "ReadFromTheWorkers"
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = ["s3:GetObject", "s3:ListBucket"]
+      Resource  = [aws_s3_bucket.cache[0].arn, "${aws_s3_bucket.cache[0].arn}/*"]
+      Condition = { StringEquals = { "aws:SourceVpce" = aws_vpc_endpoint.s3[0].id } }
+    }]
+  })
+  depends_on = [aws_s3_bucket_public_access_block.cache]
 }
 
 resource "aws_iam_instance_profile" "coordinator" {
@@ -341,6 +452,14 @@ output "nixos_module" {
       }
     }
   }
+}
+
+# services.nixda.cache (plans/13 §2.3): the coordinator writes with writeUrl, the workers read with readUrl.
+output "cache" {
+  value = var.cache_bucket ? {
+    writeUrl = "s3://${aws_s3_bucket.cache[0].id}?region=${var.region}"
+    readUrl  = "https://${aws_s3_bucket.cache[0].id}.s3.${var.region}.amazonaws.com"
+  } : null
 }
 
 output "coordinator_public_ip" {
