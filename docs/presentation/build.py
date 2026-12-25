@@ -13,7 +13,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
-DATE = "2026-12-25"
+DATE = "2026-12-26"
 FONT = "Liberation Sans"
 MONO = "Liberation Mono"
 
@@ -671,13 +671,13 @@ phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spik
            "status; provider static; NixOS modules; VM tests basic, worker-lost, dead-man.", SAND_LIGHT, AMBER),
           ("Phase 2 – 0.2", "AWS on demand", "Done: provider aws, worker on AWS, image upload, cost guards, "
            "metrics, nixda mcp; exit test on AWS passed (EC2 coordinator, FIS).", SAND_LIGHT, AMBER),
-          ("Phase 2b – 0.3", "Coordinator at home", "Steps a–d done: hybrid host (requireAnyFeature, local "
-           "builds), IAM Roles Anywhere, SSH rule follows a dynamic address; box1 waits.", SAND_LIGHT, AMBER),
+          ("Phase 2b – 0.3", "Coordinator at home", "Done: hybrid host (requireAnyFeature, local builds), "
+           "IAM Roles Anywhere, SSH rule follows a dynamic address; Phase 2d replaces box1.", SAND_LIGHT, AMBER),
           ("Phase 2c – 0.3", "Small EC2 coordinator", "Deployed: t3a.small that you stop and start, access "
            "through Nebula; worker DNS fix, swap, 80 GB; next: a full magrathea run.", SAND_LIGHT, AMBER),
           ("Phase 2d – 0.3", "Host builds first", "Done: pool local (local leases end with the output locks), "
            "ordered pools with overflow to EC2; test on AWS passed.", SAND_LIGHT, AMBER),
-          ("Phase 2e", "Cache in the region", "Planned (plan 13): S3 cache for the workers, then a coordinator "
+          ("Phase 2e", "Cache in the region", "Next (plan 13): S3 cache for the workers, then a coordinator "
            "in AWS that the clients start (ProxyCommand) and that stops when idle.", TEAL_LIGHT, TEAL),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
            "coordinator on Kubernetes.", GREY_LIGHT, GREY)]
@@ -703,7 +703,7 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "Phase 2b (plan 10), steps a–d: hybrid host, Roles Anywhere, SSH rule, home tutorial; VM tests hybrid, "
     "roles-anywhere",
     "Phase 2c (plan 11): the small EC2 coordinator is deployed; fixes: worker DNS, swap, disk, i686 pool",
-    "Phase 2d (plan 12), steps a–e: pool local, ordered pools; test on AWS passed; fix: no-locks",
+    "Phase 2d (plan 12), steps a–e: pool local, ordered pools; test on AWS passed; fixes: no-locks, lease restore",
 ], size=14)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",

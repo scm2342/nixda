@@ -71,7 +71,7 @@ The detailed plan is 09. Questions 12 to 15 are decided (06).
 - Exit test (level C, on the account of the operator): a NixOS VM test of a real project builds through nixda from
   zero workers. After the idle timeout, no instance runs. A forced spot interruption (FIS) does not fail the build.
 
-## Phase 2b: a coordinator outside AWS (release 0.3, steps e and f wait)
+## Phase 2b: a coordinator outside AWS (release 0.3, done)
 
 The detailed plan is 10. Questions 18 to 21 are decided (06).
 
@@ -81,7 +81,10 @@ The detailed plan is 10. Questions 18 to 21 are decided (06).
 
 Status 2026-12-12: steps a to d of 10 are done. The user removed the change of `~/nixos` (step e); Phase 2c is first.
 
-## Phase 2c: a small EC2 coordinator that the operator stops (release 0.3, next)
+Status 2026-12-26: Phase 2d (12) replaces steps e and f of 10. A fast host with KVM is the coordinator outside
+AWS, not box1.
+
+## Phase 2c: a small EC2 coordinator that the operator stops (release 0.3, done except one run)
 
 The detailed plan is 11. Questions 22 to 24 are decided (06).
 
@@ -89,7 +92,11 @@ The detailed plan is 11. Questions 22 to 24 are decided (06).
 - The command `nixda-coordinator` (`up`, `down`, `status`); the access through the Nebula network of the user.
 - The first project: the checks of magrathea (remote store mode).
 
-## Phase 2d: a hybrid host that builds first (planned 2026-12-20)
+Status 2026-12-26: the coordinator operates (11 §1 step f). Open: one full run of the magrathea checks with
+`coordinator_cpu_credits = "unlimited"`. Phase 2e (13, part 2) makes this instance the coordinator that the clients
+start.
+
+## Phase 2d: a hybrid host that builds first (release 0.3, done)
 
 The detailed plan is 12. Question 25 is decided (06).
 
@@ -97,8 +104,10 @@ The detailed plan is 12. Question 25 is decided (06).
 - A fast host with KVM replaces box1 in steps e and f of 10.
 
 Status 2026-12-20: the steps a to e of 12 are done. The test on AWS passed (12 §3).
+Status 2026-12-26: two fixes after large runs. Release 0.3.1 has the fix for a local lease without the output locks
+(12 §5). The fix for a lease that the daemon does not know (12 §6) comes after 0.3.1.
 
-## Phase 2e: a cache in the region, and a coordinator in AWS that starts on demand (planned 2026-12-25)
+## Phase 2e: a cache in the region, and a coordinator in AWS that starts on demand (next)
 
 The detailed plan is 13. Questions 26 to 28 are decided (06). IDEA-0012 (change 3) and IDEA-0013 are promoted to
 this phase.
