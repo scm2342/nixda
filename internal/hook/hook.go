@@ -17,7 +17,7 @@ import (
 // Daemon is the part of the API that the hook uses.
 type Daemon interface {
 	Acquire(ctx context.Context, req api.AcquireRequest) (api.AcquireResponse, error)
-	Renew(ctx context.Context, lease string) error
+	Renew(ctx context.Context, lease string, r api.RenewRequest) error
 	Release(ctx context.Context, lease string, outcome api.Outcome) (api.ReleaseResponse, error)
 }
 
@@ -203,7 +203,7 @@ func (h *Hook) runOnce(ctx context.Context, stderr io.Writer, settings []Setting
 	rctx, stop := context.WithCancel(ctx)
 	defer stop()
 	lost := make(chan struct{})
-	go h.renewLoop(rctx, resp.LeaseID, lost, stop)
+	go h.renewLoop(rctx, resp.LeaseID, api.RenewRequest{Worker: resp.Worker.ID, DrvPath: t.DrvPath}, lost, stop)
 	accepted, code, err := h.Runner.Run(rctx, input, stderr)
 	select {
 	case <-lost:
@@ -228,8 +228,9 @@ func (h *Hook) runOnce(ctx context.Context, stderr io.Writer, settings []Setting
 }
 
 // renewLoop renews the lease. When the daemon says that the worker is lost, it closes lost and stops the build.
-// Other errors (the daemon restarts, the lease is unknown after a restart) do not stop the build.
-func (h *Hook) renewLoop(ctx context.Context, lease string, lost chan struct{}, stop func()) {
+// Other errors (the daemon restarts, the lease is unknown after a restart) do not stop the build: the renewal sends
+// the worker and the derivation, so that the daemon can restore the lease.
+func (h *Hook) renewLoop(ctx context.Context, lease string, from api.RenewRequest, lost chan struct{}, stop func()) {
 	t := time.NewTicker(h.RenewInterval)
 	defer t.Stop()
 	for {
@@ -237,7 +238,7 @@ func (h *Hook) renewLoop(ctx context.Context, lease string, lost chan struct{}, 
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := h.Daemon.Renew(ctx, lease); errors.Is(err, api.ErrWorkerLost) {
+			if err := h.Daemon.Renew(ctx, lease, from); errors.Is(err, api.ErrWorkerLost) {
 				close(lost)
 				stop()
 				return

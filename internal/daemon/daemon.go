@@ -116,9 +116,12 @@ type Daemon struct {
 	// skipLocal: builds whose local lease ended without the output locks, and the time until which their requests
 	// skip the pool local (LocalSkipTime).
 	skipLocal map[string]time.Time
-	pools     map[string]*poolState
-	usage     usage
-	usageAt   time.Time
+	// released: the leases that the hook released, and the time of the release. A renewal that was on the way
+	// during the release must not restore them. Kept for LeaseTimeout.
+	released map[string]time.Time
+	pools    map[string]*poolState
+	usage    usage
+	usageAt  time.Time
 	// The metrics (counters) and the spot prices (USD per hour, by instance type).
 	counters map[metricKey]float64
 	prices   map[string]float64
@@ -130,8 +133,8 @@ func New(cfg *config.Config, providers map[string]provider.Provider, prober Prob
 	log *slog.Logger) *Daemon {
 	d := &Daemon{cfg: cfg, now: now, providers: providers, prober: prober, log: log, kick: make(chan struct{}, 1),
 		workers: map[string]*worker{}, leases: map[string]*lease{}, queue: map[string]*entry{},
-		skipLocal: map[string]time.Time{},
-		pools:     map[string]*poolState{}, Locks: ProcLocks("/proc/locks")}
+		skipLocal: map[string]time.Time{}, released: map[string]time.Time{},
+		pools: map[string]*poolState{}, Locks: ProcLocks("/proc/locks")}
 	for i, p := range cfg.Pools {
 		d.pools[p.Name] = &poolState{}
 		if p.Local() {
@@ -343,17 +346,47 @@ var ErrUnknownLease = errors.New("unknown lease")
 var ErrWorkerLost = errors.New("the worker of the lease is lost")
 
 // Renew extends a lease.
-func (d *Daemon) Renew(id string) error {
+func (d *Daemon) Renew(id string, from api.RenewRequest) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	l := d.leases[id]
 	if l == nil {
-		return ErrUnknownLease
+		return d.restore(id, from)
 	}
 	if l.lost {
 		return ErrWorkerLost
 	}
 	l.expires = d.now().Add(d.cfg.Intervals.LeaseTimeout.D())
+	return nil
+}
+
+// restore makes a lease again that the daemon does not know: it expired while the hook still builds, or the daemon
+// started again during the build. Without it, the worker has no lease, and the pool manager terminates it under the
+// build after the idle timeout (plans/12 §6). Locked.
+func (d *Daemon) restore(id string, from api.RenewRequest) error {
+	if _, ok := d.released[id]; ok || from.Worker == "" {
+		return ErrUnknownLease
+	}
+	w := d.workers[from.Worker]
+	if w == nil || w.pool.Local() {
+		// After a start, the comparison with the cloud adopts the worker; the next renewal restores the lease.
+		return ErrUnknownLease
+	}
+	switch w.state {
+	case Lost, Terminating:
+		return ErrWorkerLost
+	}
+	now := d.now()
+	d.leases[id] = &lease{id: id, worker: w.id, drv: from.DrvPath, created: now,
+		expires: now.Add(d.cfg.Intervals.LeaseTimeout.D())}
+	w.leases[id] = true
+	w.lastBusy = now
+	if len(w.leases) > w.pool.MaxJobs {
+		d.log.Warn("lease restored; the worker has more builds than slots", "lease", id, "worker", w.id,
+			"drv", from.DrvPath, "builds", len(w.leases), "slots", w.pool.MaxJobs)
+	} else {
+		d.log.Info("lease restored", "lease", id, "worker", w.id, "drv", from.DrvPath)
+	}
 	return nil
 }
 
@@ -388,6 +421,7 @@ func (d *Daemon) release(ctx context.Context, id string, outcome api.Outcome) ap
 		return api.ReleaseResponse{}
 	}
 	delete(d.leases, id)
+	d.released[id] = d.now()
 	w := d.workers[l.worker]
 	if w != nil {
 		delete(w.leases, id)
@@ -487,6 +521,11 @@ func (d *Daemon) plan() []action {
 	for drv, until := range d.skipLocal {
 		if !now.Before(until) {
 			delete(d.skipLocal, drv)
+		}
+	}
+	for id, at := range d.released {
+		if now.Sub(at) > d.cfg.Intervals.LeaseTimeout.D() {
+			delete(d.released, id)
 		}
 	}
 	for id, l := range d.leases {

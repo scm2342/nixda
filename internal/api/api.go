@@ -57,6 +57,13 @@ const (
 	Failure Outcome = "failure"
 )
 
+// RenewRequest extends a lease. Worker and DrvPath let the daemon restore a lease that it does not know (any more):
+// the lease expired, or the daemon started again during the build (plans/12 §6). Both are optional.
+type RenewRequest struct {
+	Worker  string `json:"worker,omitempty"`
+	DrvPath string `json:"drvPath,omitempty"`
+}
+
 // ReleaseRequest ends a lease.
 type ReleaseRequest struct {
 	Outcome Outcome `json:"outcome"`

@@ -69,7 +69,7 @@ func (d *fakeDaemon) Acquire(_ context.Context, req api.AcquireRequest) (api.Acq
 	return r, nil
 }
 
-func (d *fakeDaemon) Renew(context.Context, string) error { return nil }
+func (d *fakeDaemon) Renew(context.Context, string, api.RenewRequest) error { return nil }
 
 func (d *fakeDaemon) Release(_ context.Context, _ string, o api.Outcome) (api.ReleaseResponse, error) {
 	d.mu.Lock()
@@ -336,8 +336,10 @@ func FuzzHookInput(f *testing.F) {
 
 type lostDaemon struct{ fakeDaemon }
 
-func (d *lostDaemon) Renew(_ context.Context, lease string) error {
-	if lease == "l-w1" {
+// Renew says "lost" only when the renewal names the worker and the derivation (the daemon needs them to restore a
+// lease that it does not know).
+func (d *lostDaemon) Renew(_ context.Context, lease string, from api.RenewRequest) error {
+	if lease == "l-w1" && from.Worker == "w1" && strings.HasSuffix(from.DrvPath, ".drv") {
 		return api.ErrWorkerLost
 	}
 	return nil

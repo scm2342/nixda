@@ -291,7 +291,7 @@ func TestBusyWorkerIsNotIdle(t *testing.T) {
 	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
 	for range 15 {
 		e.c.add(time.Minute)
-		if err := e.d.Renew(r.LeaseID); err != nil {
+		if err := e.d.Renew(r.LeaseID, api.RenewRequest{}); err != nil {
 			t.Fatal(err)
 		}
 		e.d.Tick(e.ctx)
@@ -372,8 +372,79 @@ func TestLeaseExpires(t *testing.T) {
 	e.c.add(3 * time.Minute) // no renewal
 	e.d.Tick(e.ctx)
 	mustDecision(t, e.d.Acquire(req(2)), api.Accept)
-	if err := e.d.Renew(r.LeaseID); !errors.Is(err, ErrUnknownLease) {
+	if err := e.d.Renew(r.LeaseID, api.RenewRequest{}); !errors.Is(err, ErrUnknownLease) {
 		t.Fatalf("renew of an expired lease: %v", err)
+	}
+}
+
+// The hook continues a build when its lease expired (or the daemon started again). The renewal restores the lease, so
+// that the worker is not idle and the pool manager does not terminate it under the build.
+func TestRenewRestoresAnExpiredLease(t *testing.T) {
+	cfg := testConfig()
+	cfg.Pools[0].MaxJobs = 1
+	cfg.Pools[0].MaxWorkers = 1
+	e := newEnv(t, cfg)
+	e.d.Acquire(req(1))
+	e.boot()
+	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
+	e.c.add(3 * time.Minute) // no renewal
+	e.d.Tick(e.ctx)
+	from := api.RenewRequest{Worker: r.Worker.ID, DrvPath: drvN(1)}
+	if err := e.d.Renew(r.LeaseID, from); err != nil {
+		t.Fatalf("renew of an expired lease with its worker: %v", err)
+	}
+	mustDecision(t, e.d.Acquire(req(2)), api.Postpone) // the slot is used again
+	for range 15 {                                     // longer than the idle timeout (10 minutes)
+		e.c.add(time.Minute)
+		if err := e.d.Renew(r.LeaseID, from); err != nil {
+			t.Fatal(err)
+		}
+		e.d.Tick(e.ctx)
+	}
+	if len(e.p.terminated) != 0 {
+		t.Fatalf("terminated %v under a running build", e.p.terminated)
+	}
+	if v := e.d.Release(e.ctx, r.LeaseID, api.Success); v.Verdict == api.Retry {
+		t.Fatalf("verdict %+v", v)
+	}
+	mustDecision(t, e.d.Acquire(req(2)), api.Accept)
+}
+
+func TestRenewDoesNotRestoreAReleasedLease(t *testing.T) {
+	e := newEnv(t, testConfig())
+	e.d.Acquire(req(1))
+	e.boot()
+	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
+	e.d.Release(e.ctx, r.LeaseID, api.Success)
+	// A renewal that was on the way during the release.
+	err := e.d.Renew(r.LeaseID, api.RenewRequest{Worker: r.Worker.ID, DrvPath: drvN(1)})
+	if !errors.Is(err, ErrUnknownLease) {
+		t.Fatalf("renew after the release: %v", err)
+	}
+	if n := len(e.d.Status().Workers[0].Leases); n != 0 {
+		t.Fatalf("%d leases after the release", n)
+	}
+}
+
+func TestRenewOfAnUnknownLeaseOnAWorkerThatStops(t *testing.T) {
+	e := newEnv(t, testConfig())
+	e.d.Acquire(req(1))
+	e.boot()
+	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
+	e.c.add(3 * time.Minute)
+	e.d.Tick(e.ctx)
+	if err := e.d.WorkerAction(r.Worker.ID, "terminate"); err != nil {
+		t.Fatal(err)
+	}
+	// The worker stops: the hook must stop the build and move it.
+	err := e.d.Renew(r.LeaseID, api.RenewRequest{Worker: r.Worker.ID, DrvPath: drvN(1)})
+	if !errors.Is(err, ErrWorkerLost) {
+		t.Fatalf("renew: %v", err)
+	}
+	// A worker that the daemon does not know (yet, after a start): the hook continues and tries again.
+	err = e.d.Renew("l-other", api.RenewRequest{Worker: "w-unknown", DrvPath: drvN(2)})
+	if !errors.Is(err, ErrUnknownLease) {
+		t.Fatalf("renew on an unknown worker: %v", err)
 	}
 }
 
@@ -467,7 +538,7 @@ func TestMaxLifetime(t *testing.T) {
 	e.boot()
 	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
 	e.c.add(13 * time.Hour)
-	_ = e.d.Renew(r.LeaseID)
+	_ = e.d.Renew(r.LeaseID, api.RenewRequest{})
 	e.d.Tick(e.ctx)
 	if e.states()["draining"] != 1 {
 		t.Fatalf("states %v", e.states())
@@ -504,10 +575,10 @@ func TestAPIOverSocket(t *testing.T) {
 	if err != nil || r.Decision != api.Accept {
 		t.Fatalf("acquire: %+v %v", r, err)
 	}
-	if err := c.Renew(ctx, r.LeaseID); err != nil {
+	if err := c.Renew(ctx, r.LeaseID, api.RenewRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Renew(ctx, "l-unknown"); err == nil {
+	if err := c.Renew(ctx, "l-unknown", api.RenewRequest{}); err == nil {
 		t.Fatal("renew of an unknown lease")
 	}
 	if rel, err := c.Release(ctx, r.LeaseID, api.Success); err != nil || rel.Verdict != "" {
@@ -535,17 +606,17 @@ func TestLostWorkerLeases(t *testing.T) {
 	for range 3 {
 		e.monitor()
 	}
-	if err := e.d.Renew(r.LeaseID); !errors.Is(err, ErrWorkerLost) {
+	if err := e.d.Renew(r.LeaseID, api.RenewRequest{}); !errors.Is(err, ErrWorkerLost) {
 		t.Fatalf("renew: %v", err)
 	}
 	e.d.Tick(e.ctx) // terminated; the lease stays, still lost
-	if err := e.d.Renew(r.LeaseID); !errors.Is(err, ErrWorkerLost) {
+	if err := e.d.Renew(r.LeaseID, api.RenewRequest{}); !errors.Is(err, ErrWorkerLost) {
 		t.Fatalf("renew after the termination: %v", err)
 	}
 	if v := e.d.Release(e.ctx, r.LeaseID, api.Failure); v.Verdict != api.Retry {
 		t.Fatalf("verdict %+v", v)
 	}
-	if err := e.d.Renew(r.LeaseID); !errors.Is(err, ErrUnknownLease) {
+	if err := e.d.Renew(r.LeaseID, api.RenewRequest{}); !errors.Is(err, ErrUnknownLease) {
 		t.Fatalf("renew after the release: %v", err)
 	}
 }
@@ -566,7 +637,7 @@ func TestRenewLostOverSocket(t *testing.T) {
 	c := api.NewClient(cfg.Socket)
 	var err error
 	for range 100 {
-		if err = c.Renew(ctx, r.LeaseID); !isDial(err) {
+		if err = c.Renew(ctx, r.LeaseID, api.RenewRequest{}); !isDial(err) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -574,7 +645,7 @@ func TestRenewLostOverSocket(t *testing.T) {
 	if !errors.Is(err, api.ErrWorkerLost) {
 		t.Fatalf("renew: %v", err)
 	}
-	if err := c.Renew(ctx, "l-unknown"); err == nil || errors.Is(err, api.ErrWorkerLost) {
+	if err := c.Renew(ctx, "l-unknown", api.RenewRequest{}); err == nil || errors.Is(err, api.ErrWorkerLost) {
 		t.Fatalf("renew of an unknown lease: %v", err)
 	}
 }
@@ -671,7 +742,7 @@ func TestSpotNoticeDrains(t *testing.T) {
 	}
 	// No new builds on it; the running build continues (its lease renews) until the worker goes away.
 	mustDecision(t, e.d.Acquire(req(2)), api.Postpone)
-	if err := e.d.Renew(r.LeaseID); err != nil {
+	if err := e.d.Renew(r.LeaseID, api.RenewRequest{}); err != nil {
 		t.Fatalf("renew: %v", err)
 	}
 	// The build fails when the worker stops: retry, and a new worker starts for the moved build.

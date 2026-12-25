@@ -133,3 +133,25 @@ A full check of Magrathea through the host: about 2561 builds of one client conn
 - The cause: the connection had no free build slot after the decline. Builds that nixda does not count (§2.2, 7)
   fill the slots of the connection. Also, nix-daemon can give `amWilling` to more requests than it has free slots.
   The fix is in §2.2, 2 (`no-locks`).
+
+## 6. A lease that the daemon does not know (2026-12-26)
+
+The review of the run of 2026-12-24 (§5) found a defect. It did not occur in that run.
+
+- A lease expires when the daemon gets no renewal for `leaseTimeout` (2 minutes). The daemon also loses all leases
+  when it starts again, for example at a deploy during a run.
+- The hook continues its build when the daemon does not know the lease. This is necessary, because the build on the
+  worker continues.
+- But the worker then has no lease. After `idleTimeout` the pool manager terminates it, and the build ends.
+
+The fix: each renewal sends the worker and the derivation of the lease. When the daemon does not know the lease, it
+makes the lease again on this worker. Rules:
+
+- A lease that the hook released is not made again (a renewal can arrive after the release). The daemon keeps the
+  released leases for `leaseTimeout`.
+- When the worker is `lost` or `terminating`, the renewal answers "worker lost". The hook stops the build and
+  moves it.
+- The daemon does not know the worker after a start, until the comparison with the cloud. Then the hook continues.
+  The next renewal tries again.
+- The restored lease can give the worker more builds than slots, when the daemon gave the slot to another build.
+  The daemon writes a warning.

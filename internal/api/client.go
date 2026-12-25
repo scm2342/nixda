@@ -93,8 +93,8 @@ func (e *HTTPError) Error() string { return e.Msg }
 var ErrWorkerLost = errors.New("the worker of the lease is lost")
 
 // Renew extends a lease. It returns ErrWorkerLost when the worker of the lease is lost.
-func (c *Client) Renew(ctx context.Context, lease string) error {
-	err := c.call(ctx, http.MethodPost, "/v1/leases/"+url.PathEscape(lease)+"/renew", nil, nil)
+func (c *Client) Renew(ctx context.Context, lease string, r RenewRequest) error {
+	err := c.call(ctx, http.MethodPost, "/v1/leases/"+url.PathEscape(lease)+"/renew", r, nil)
 	var he *HTTPError
 	if errors.As(err, &he) && he.Code == http.StatusGone {
 		return ErrWorkerLost

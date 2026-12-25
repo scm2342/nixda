@@ -28,7 +28,7 @@ func TestMetrics(t *testing.T) {
 	busy := mustDecision(t, e.d.Acquire(req(5)), api.Accept)
 	for range 12 { // 2 hours with a busy worker
 		e.c.add(10 * time.Minute)
-		_ = e.d.Renew(busy.LeaseID)
+		_ = e.d.Renew(busy.LeaseID, api.RenewRequest{})
 	}
 	e.d.Acquire(req(2))
 	e.p.failWith = provider.ErrNoCapacity

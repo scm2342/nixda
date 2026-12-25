@@ -41,7 +41,12 @@ func (d *Daemon) Handler() http.Handler {
 		reply(w, d.Acquire(req))
 	})
 	mux.HandleFunc("POST /v1/leases/{id}/renew", func(w http.ResponseWriter, r *http.Request) {
-		switch err := d.Renew(r.PathValue("id")); {
+		// A hook of an older version sends no body.
+		var req api.RenewRequest
+		if r.ContentLength != 0 && !decode(w, r, &req) {
+			return
+		}
+		switch err := d.Renew(r.PathValue("id"), req); {
 		case errors.Is(err, ErrWorkerLost):
 			http.Error(w, err.Error(), http.StatusGone)
 			return

@@ -42,7 +42,7 @@ func TestInstanceHoursLimit(t *testing.T) {
 	for range 7 { // 70 minutes with a busy worker (the lease is renewed)
 		e.c.add(10 * time.Minute)
 		for id := range e.d.leases {
-			_ = e.d.Renew(id)
+			_ = e.d.Renew(id, api.RenewRequest{})
 		}
 		e.d.Tick(e.ctx)
 	}
@@ -91,7 +91,7 @@ func TestStaticWorkersAreFree(t *testing.T) {
 	e.boot()
 	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
 	e.c.add(time.Minute)
-	_ = e.d.Renew(r.LeaseID)
+	_ = e.d.Renew(r.LeaseID, api.RenewRequest{})
 	e.d.Tick(e.ctx)
 	e.d.Acquire(req(2))
 	e.d.Acquire(req(3))
