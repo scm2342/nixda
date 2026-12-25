@@ -1,6 +1,6 @@
 # IDEA-0012: Make the copy of the inputs to the workers fast and visible
 
-- Status: New
+- Status: Promoted to Phase 2e (changes 1 and 3, plans/13)
 - Date: 2026-12-24
 - Related ADRs: ADR-0009 (the workers are disposable: a new worker has an empty store)
 

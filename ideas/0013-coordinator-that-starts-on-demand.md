@@ -1,6 +1,6 @@
 # IDEA-0013: A coordinator in AWS that starts on demand and stops when idle
 
-- Status: New
+- Status: Promoted to Phase 2e (plans/13)
 - Date: 2026-12-25
 - Related ADRs: None
 

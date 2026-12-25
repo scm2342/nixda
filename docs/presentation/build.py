@@ -677,20 +677,22 @@ phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spik
            "through Nebula; worker DNS fix, swap, 80 GB; next: a full magrathea run.", SAND_LIGHT, AMBER),
           ("Phase 2d – 0.3", "Host builds first", "Done: pool local (local leases end with the output locks), "
            "ordered pools with overflow to EC2; test on AWS passed.", SAND_LIGHT, AMBER),
+          ("Phase 2e", "Cache in the region", "Planned (plan 13): S3 cache for the workers, then a coordinator "
+           "in AWS that the clients start (ProxyCommand) and that stops when idle.", TEAL_LIGHT, TEAL),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
            "coordinator on Kubernetes.", GREY_LIGHT, GREY)]
 for i, (p, t, d, f, l) in enumerate(phases):
-    y = BODY_TOP + I(0.05 + 0.79 * i)
-    box(s, MARGIN, y, I(2.4), I(0.7), [p, t], fill=l, line=l, size=13, color=INK if l == AMBER else WHITE)
-    box(s, MARGIN + I(2.6), y, I(9.5), I(0.7), [d], fill=f, line=l, size=13, bold_first=False,
+    y = BODY_TOP + I(0.05 + 0.7 * i)
+    box(s, MARGIN, y, I(2.4), I(0.62), [p, t], fill=l, line=l, size=13, color=INK if l == AMBER else WHITE)
+    box(s, MARGIN + I(2.6), y, I(9.5), I(0.62), [d], fill=f, line=l, size=13, bold_first=False,
         align=PP_ALIGN.LEFT)
 
 # 21 Current state and next steps
 s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
-    "Concept: plans 01–12, ADR-0001–0010, ideas 0001–0013",
-    "Questions 1 to 25 decided, 26 to 28 open; spikes S-1 to S-5 done",
+    "Concept: plans 01–13, ADR-0001–0010, ideas 0001–0013",
+    "Questions 1 to 28 decided; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
     "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
     "(the build moves), dead-man check",
@@ -706,7 +708,7 @@ add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
     "Phase 2c (you): CPU credits unlimited, client_cidrs = [], a full magrathea run",
-    "Questions 26–28 (you): S3 cache first, then a coordinator in AWS that starts on demand (IDEA-0012, 0013)",
+    "Phase 2e (plan 13): S3 cache in the region, then a coordinator in AWS that starts on demand",
     "Phase 3: you decide the order",
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",

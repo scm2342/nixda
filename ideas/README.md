@@ -15,8 +15,8 @@ This directory keeps ideas that we possibly examine at a later time. An idea is 
 | [IDEA-0009](0009-small-downloads-on-the-coordinator.md) | The coordinator does small downloads itself | New | ADR-0002 |
 | [IDEA-0010](0010-pool-with-more-systems.md) | A pool with more than one system | New | None |
 | [IDEA-0011](0011-adopt-again-after-a-failed-list.md) | Adopt the workers again after a failed list | New | ADR-0009 |
-| [IDEA-0012](0012-fast-and-visible-input-copy.md) | Make the copy of the inputs to the workers fast and visible | New | ADR-0009 |
-| [IDEA-0013](0013-coordinator-that-starts-on-demand.md) | A coordinator in AWS that starts on demand and stops when idle | New | None |
+| [IDEA-0012](0012-fast-and-visible-input-copy.md) | Make the copy of the inputs to the workers fast and visible | Promoted (Phase 2e) | ADR-0009 |
+| [IDEA-0013](0013-coordinator-that-starts-on-demand.md) | A coordinator in AWS that starts on demand and stops when idle | Promoted (Phase 2e) | None |
 
 ## Rules
 

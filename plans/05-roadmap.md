@@ -98,6 +98,16 @@ The detailed plan is 12. Question 25 is decided (06).
 
 Status 2026-12-20: the steps a to e of 12 are done. The test on AWS passed (12 §3).
 
+## Phase 2e: a cache in the region, and a coordinator in AWS that starts on demand (planned 2026-12-25)
+
+The detailed plan is 13. Questions 26 to 28 are decided (06). IDEA-0012 (change 3) and IDEA-0013 are promoted to
+this phase.
+
+- Part 1: an S3 binary cache in the region of the workers. Each input goes through the connection of the client
+  one time, and each later worker substitutes it in the region.
+- Part 2: the coordinator is a fixed EC2 instance. The clients start it with an SSH `ProxyCommand`, and it stops
+  itself when idle. No host at home is special.
+
 ## Phase 3: the remote builder mode and more (no release set)
 
 - The remote builder mode, if S-4 shows that the build hook is not sufficient (02 §3.3): the server side of the Nix
