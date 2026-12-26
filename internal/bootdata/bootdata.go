@@ -33,6 +33,10 @@ type Data struct {
 	HeartbeatMaxAge config.Duration `json:"heartbeatMaxAge"`
 	// HardDeadline is the maximum lifetime plus one hour: then the worker shuts down, also with a heartbeat.
 	HardDeadline time.Time `json:"hardDeadline"`
+	// Substituters and TrustedPublicKeys: the binary cache in the region (plans/13 §2.2). The worker adds them to the
+	// settings of nix-daemon. A worker image older than these fields refuses boot data with them.
+	Substituters      []string `json:"substituters,omitempty"`
+	TrustedPublicKeys []string `json:"trustedPublicKeys,omitempty"`
 }
 
 // Check returns an error for incomplete data.
@@ -62,7 +66,22 @@ func (d *Data) Check() error {
 	if d.HardDeadline.IsZero() {
 		errs = append(errs, errors.New("hardDeadline is empty"))
 	}
+	for _, s := range d.Substituters {
+		if !(strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")) || !isWord(s) {
+			errs = append(errs, fmt.Errorf("substituter %q is not an HTTP URL", s))
+		}
+	}
+	for _, k := range d.TrustedPublicKeys {
+		if name, _, ok := strings.Cut(k, ":"); !ok || name == "" || !isWord(k) {
+			errs = append(errs, fmt.Errorf("trusted public key %q is not <name>:<key>", k))
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// isWord: the value goes into nix.conf as one word: no space, no control character, no comment.
+func isWord(s string) bool {
+	return s != "" && !strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' || r == 0x7f || r == '#' })
 }
 
 // Encode checks the data and returns the JSON document.

@@ -14,6 +14,9 @@ let
       cores = 1;
       heartbeatMaxAge = "7m";
       hardDeadline = "2099-01-01T00:00:00Z";
+      # The cache in the region (plans/13 §2.2): nobody serves it here; a missing substituter only costs a warning.
+      substituters = [ "http://cache.invalid" ];
+      trustedPublicKeys = [ (t.pub "signing.pub") ];
     }
   );
   # The metadata service of EC2 with IMDSv2: PUT /latest/api/token, then GET with the token. The items are files in
@@ -91,6 +94,8 @@ in
         worker1.succeed("test $(stat -c %a /etc/ssh/ssh_host_ed25519_key) = 600")
         assert "coordinator" in worker1.succeed("cat /run/nixda-worker/authorized_keys")
         assert worker1.succeed("nix config show max-jobs").strip() == "3"
+        assert "http://cache.invalid" in worker1.succeed("nix config show substituters")
+        assert "nixda-test-1:" in worker1.succeed("nix config show trusted-public-keys")
         worker1.wait_for_unit("nixda-worker.service")
         worker1.wait_until_succeeds("journalctl -u nixda-worker | grep -q 'heartbeatMaxAge=7m0s'", timeout=30)
         worker1.wait_for_unit("nixda-worker-spot.service")

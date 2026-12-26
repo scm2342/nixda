@@ -82,7 +82,8 @@ func TestBoot(t *testing.T) {
 	deadline := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
 	d := bootdata.Data{Version: bootdata.Version, WorkerID: "w-1", HostKey: string(key.Private),
 		AuthorizedKey: "ssh-ed25519 AAAAcoordinator nixda", MaxJobs: 4, Cores: 8,
-		HeartbeatMaxAge: config.Duration(7 * time.Minute), HardDeadline: deadline}
+		HeartbeatMaxAge: config.Duration(7 * time.Minute), HardDeadline: deadline,
+		Substituters: []string{"https://cache.example"}, TrustedPublicKeys: []string{"nixda-1:AAAA"}}
 	ud, err := d.Encode()
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +111,8 @@ func TestBoot(t *testing.T) {
 	if read(c.Cloud.AuthorizedKeysFile) != "ssh-ed25519 AAAAcoordinator nixda\n" {
 		t.Fatal("authorized key")
 	}
-	if read(c.Cloud.NixConfFile) != "max-jobs = 4\ncores = 8\n" {
+	if read(c.Cloud.NixConfFile) != "max-jobs = 4\ncores = 8\nextra-substituters = https://cache.example\n"+
+		"extra-trusted-public-keys = nixda-1:AAAA\n" {
 		t.Fatalf("nix.conf %q", read(c.Cloud.NixConfFile))
 	}
 	// nixda worker run reads the settings of the boot data.

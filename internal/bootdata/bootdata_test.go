@@ -1,6 +1,7 @@
 package bootdata
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,14 @@ func TestInvalid(t *testing.T) {
 		"maxJobs":    func(d *Data) { d.MaxJobs = 0 },
 		"heartbeat":  func(d *Data) { d.HeartbeatMaxAge = 0 },
 		"deadline":   func(d *Data) { d.HardDeadline = time.Time{} },
+		// The cache (plans/13 §2.2): each value is one word in nix.conf.
+		"substituter scheme": func(d *Data) { d.Substituters = []string{"s3://bucket"} },
+		"substituter line":   func(d *Data) { d.Substituters = []string{"https://a\nbuild-hook = /x"} },
+		"substituter space":  func(d *Data) { d.Substituters = []string{"https://a https://b"} },
+		"substituter #":      func(d *Data) { d.Substituters = []string{"https://a#x"} },
+		"key form":           func(d *Data) { d.TrustedPublicKeys = []string{"no-colon"} },
+		"key name":           func(d *Data) { d.TrustedPublicKeys = []string{":abc"} },
+		"key line":           func(d *Data) { d.TrustedPublicKeys = []string{"k:a\nsandbox = false"} },
 	}
 	for name, f := range cases {
 		d := valid(t)
@@ -52,6 +61,29 @@ func TestInvalid(t *testing.T) {
 		if _, err := d.Encode(); err == nil {
 			t.Errorf("%s: no error", name)
 		}
+	}
+}
+
+func TestCacheRoundTrip(t *testing.T) {
+	d := valid(t)
+	d.Substituters = []string{"https://nixda-c-cache-1.s3.eu-central-1.amazonaws.com"}
+	d.TrustedPublicKeys = []string{"nixda-1:AAAA+/=="}
+	b, err := d.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Substituters, d.Substituters) || !slices.Equal(got.TrustedPublicKeys, d.TrustedPublicKeys) {
+		t.Fatalf("round trip: got %+v", got)
+	}
+	// Without a cache, the boot data has no new fields: a worker image older than the fields accepts it.
+	d.Substituters, d.TrustedPublicKeys = nil, nil
+	b, _ = d.Encode()
+	if strings.Contains(string(b), "substituters") || strings.Contains(string(b), "trustedPublicKeys") {
+		t.Fatalf("new fields without a cache: %s", b)
 	}
 }
 

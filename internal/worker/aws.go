@@ -234,6 +234,13 @@ func Boot(ctx context.Context, c *Config, m *IMDS, log *slog.Logger) error {
 		return err
 	}
 	nixConf := fmt.Sprintf("max-jobs = %d\ncores = %d\n", d.MaxJobs, d.Cores)
+	// The cache in the region (plans/13 §2.2): after the substituters of the image (cache.nixos.org).
+	if len(d.Substituters) > 0 {
+		nixConf += "extra-substituters = " + strings.Join(d.Substituters, " ") + "\n"
+	}
+	if len(d.TrustedPublicKeys) > 0 {
+		nixConf += "extra-trusted-public-keys = " + strings.Join(d.TrustedPublicKeys, " ") + "\n"
+	}
 	if err := writeFile(cl.NixConfFile, []byte(nixConf), 0o644); err != nil {
 		return err
 	}
@@ -246,7 +253,7 @@ func Boot(ctx context.Context, c *Config, m *IMDS, log *slog.Logger) error {
 		return err
 	}
 	log.Info("boot data written", "worker", d.WorkerID, "hostKey", pub, "maxJobs", d.MaxJobs, "cores", d.Cores,
-		"hardDeadline", d.HardDeadline)
+		"hardDeadline", d.HardDeadline, "substituters", d.Substituters)
 	return nil
 }
 
