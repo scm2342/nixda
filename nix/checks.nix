@@ -83,6 +83,7 @@
         local-first = pkgs.testers.runNixOSTest (import ./tests/local-first.nix { inherit pkgs self; });
         roles-anywhere = pkgs.testers.runNixOSTest (import ./tests/roles-anywhere.nix { inherit pkgs self; });
         aws-worker = pkgs.testers.runNixOSTest (import ./tests/aws-worker.nix { inherit pkgs self; });
+        cache = pkgs.testers.runNixOSTest (import ./tests/cache.nix { inherit pkgs self; });
         # The worker system on AWS: an evaluation check (the image has 2.5 GB; S-2 checked its boot).
         worker-aws =
           let

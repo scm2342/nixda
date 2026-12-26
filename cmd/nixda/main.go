@@ -168,6 +168,14 @@ type hookConfig struct {
 	RenewInterval config.Duration `json:"renewInterval"`
 	// LocalBuilds: the host builds the declined builds itself (plans/10 §2.1).
 	LocalBuilds bool `json:"localBuilds,omitempty"`
+	// Cache: the hook copies the inputs to the binary cache in the region (plans/13 §2.3).
+	Cache *hookCache `json:"cache,omitempty"`
+}
+
+type hookCache struct {
+	WriteURL string            `json:"writeUrl"`
+	Upstream []string          `json:"upstream,omitempty"`
+	Env      map[string]string `json:"env,omitempty"`
 }
 
 func buildHook(ctx context.Context, args []string) int {
@@ -201,6 +209,10 @@ func buildHook(ctx context.Context, args []string) int {
 		MaxAttempts:   c.MaxAttempts,
 		RenewInterval: c.RenewInterval.D(),
 		LocalBuilds:   c.LocalBuilds,
+	}
+	if c.Cache != nil {
+		h.Cache = hook.NixCache{Nix: c.Nix, WriteURL: c.Cache.WriteURL, KeyFile: c.SigningKeyFile,
+			Upstream: c.Cache.Upstream, Env: c.Cache.Env}
 	}
 	return h.Run(ctx, os.Stdin, os.Stderr)
 }
@@ -356,6 +368,18 @@ func status(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintln(tw)
 	printWorkers(tw, s.Workers)
+	if len(s.Builds) > 0 {
+		// plans/13 §2.4: cache = the copy of the inputs to the cache, build = build-remote (copy, build, copy back).
+		fmt.Fprintln(tw, "\nWORKER\tPHASE\tPHASE FOR\tBUILD FOR\tDERIVATION")
+		for _, b := range s.Builds {
+			phase := b.Phase
+			if phase == "" {
+				phase = "-"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", b.Worker, phase, time.Since(b.PhaseSince).Round(time.Second),
+				time.Since(b.Started).Round(time.Second), b.DrvPath)
+		}
+	}
 	if len(s.Queue) > 0 {
 		fmt.Fprintln(tw, "\nWAITING SINCE\tPOOL\tDERIVATION")
 		for _, q := range s.Queue {

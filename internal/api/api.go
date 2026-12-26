@@ -62,11 +62,32 @@ const (
 type RenewRequest struct {
 	Worker  string `json:"worker,omitempty"`
 	DrvPath string `json:"drvPath,omitempty"`
+	// Phase is the phase of the build (plans/13 §2.4): PhaseCache, PhaseBuild. Empty: no change.
+	Phase string `json:"phase,omitempty"`
+}
+
+// The phases of a build on a worker (plans/13 §2.4).
+const (
+	// PhaseCache: the hook copies the inputs to the cache in the region.
+	PhaseCache = "cache"
+	// PhaseBuild: build-remote copies the other inputs, builds on the worker, and copies the outputs back.
+	PhaseBuild = "build"
+	// PhaseLocal: a build of the pool local.
+	PhaseLocal = "local"
+)
+
+// CacheStats is the copy of the inputs to the cache of one build (plans/13 §2.4).
+type CacheStats struct {
+	Paths   int     `json:"paths"`
+	Seconds float64 `json:"seconds"`
+	Failed  bool    `json:"failed,omitempty"`
 }
 
 // ReleaseRequest ends a lease.
 type ReleaseRequest struct {
 	Outcome Outcome `json:"outcome"`
+	// Cache: the copy of the inputs to the cache; only in the first release of a build.
+	Cache *CacheStats `json:"cache,omitempty"`
 }
 
 // Verdict tells the hook what to do after a failure.
@@ -95,6 +116,7 @@ type Status struct {
 	CostEstimate *float64      `json:"costEstimate,omitempty"`
 	Pools        []PoolStatus  `json:"pools"`
 	Workers      []WorkerState `json:"workers"`
+	Builds       []BuildState  `json:"builds"`
 	Queue        []QueueEntry  `json:"queue"`
 }
 
@@ -137,6 +159,17 @@ type WorkerState struct {
 	Created   time.Time `json:"created"`
 	LastBusy  time.Time `json:"lastBusy"`
 	Heartbeat time.Time `json:"heartbeat"`
+}
+
+// BuildState is one lease: a build on a worker.
+type BuildState struct {
+	Lease   string    `json:"lease"`
+	Worker  string    `json:"worker"`
+	DrvPath string    `json:"drvPath"`
+	Phase   string    `json:"phase,omitempty"`
+	Started time.Time `json:"started"`
+	// PhaseSince is the start of the phase.
+	PhaseSince time.Time `json:"phaseSince"`
 }
 
 // QueueEntry is one waiting derivation.

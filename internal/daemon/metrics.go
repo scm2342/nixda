@@ -23,6 +23,9 @@ var metricHelp = map[string][2]string{
 	"nixda_spot_events_total":           {"counter", "Spot events of workers (instance-action, rebalance)."},
 	"nixda_builds_total":                {"counter", "Builds that ended, by outcome (success, failure)."},
 	"nixda_build_retries_total":         {"counter", "Failed builds that move to another worker."},
+	"nixda_cache_pushes_total":          {"counter", "Copies of the inputs of a build to the cache in the region, by result."},
+	"nixda_cache_push_paths_total":      {"counter", "Store paths that the hook copied to the cache in the region."},
+	"nixda_cache_push_seconds_total":    {"counter", "The time of the copies of the inputs to the cache in the region."},
 	"nixda_workers":                     {"gauge", "Workers by pool and state."},
 	"nixda_pool_slots":                  {"gauge", "Slots of the ready workers."},
 	"nixda_pool_free_slots":             {"gauge", "Free slots of the ready workers."},
@@ -60,6 +63,14 @@ func (d *Daemon) inc(name string, kv ...string) {
 		d.counters = map[metricKey]float64{}
 	}
 	d.counters[metricKey{name, label(kv...)}]++
+}
+
+// add adds v to a counter. Locked.
+func (d *Daemon) add(name string, v float64, kv ...string) {
+	if d.counters == nil {
+		d.counters = map[metricKey]float64{}
+	}
+	d.counters[metricKey{name, label(kv...)}] += v
 }
 
 // costEstimate is the cost of the instance hours of today with the spot prices. Locked.

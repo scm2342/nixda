@@ -60,6 +60,15 @@ type Config struct {
 	Intervals  Intervals `json:"intervals"`
 	Providers  Providers `json:"providers"`
 	Pools      []Pool    `json:"pools"`
+	// Cache is the binary cache in the region of the workers (plans/13 §2.3); nil: no cache.
+	Cache *Cache `json:"cache,omitempty"`
+}
+
+// Cache is the part of the cache that the workers need: they read it, and they trust the key of the coordinator.
+// The hook writes it (its own configuration).
+type Cache struct {
+	ReadURL   string `json:"readUrl"`
+	PublicKey string `json:"publicKey"`
 }
 
 // Limits are the cost guards (plans/02 §6).
@@ -274,6 +283,14 @@ func (c *Config) Check() error {
 	}
 	if c.SSHKeyFile == "" {
 		errs = append(errs, errors.New("sshKeyFile is empty"))
+	}
+	if c.Cache != nil {
+		if !strings.HasPrefix(c.Cache.ReadURL, "https://") && !strings.HasPrefix(c.Cache.ReadURL, "http://") {
+			errs = append(errs, errors.New("cache.readUrl must be an HTTP URL"))
+		}
+		if name, key, ok := strings.Cut(c.Cache.PublicKey, ":"); !ok || name == "" || key == "" {
+			errs = append(errs, errors.New("cache.publicKey must be <name>:<key> (nix key convert-secret-to-public)"))
+		}
 	}
 	names := map[string]bool{}
 	locals := 0

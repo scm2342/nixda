@@ -25,6 +25,11 @@ part 1. Part 2 is an outline (§3): its design follows after part 1.
 
 Status 2026-12-26: step a done. The test runs `cache` and `no-cache` of the OpenTofu example pass. The SCP
 `nixda-services` of the account of the user permits no S3 actions: the user adds `s3:*` before `tofu apply`.
+Status 2026-12-26: steps b and c done. The VM test `cache` passes. The hook copies the input to the cache with a
+signature, and the worker gets the NAR over HTTP. A second build copies nothing. The VM test `aws-worker` checks the
+substituter and the key from the boot data.
+Status 2026-12-26: step d done. The VM test `cache` checks the phase in `nixda status`, the line `build done`
+and the metrics.
 
 ## 2. Part 1: the cache in the region (technical defaults, decided by the agent, 2026-12-25)
 
@@ -42,6 +47,8 @@ Status 2026-12-26: step a done. The test runs `cache` and `no-cache` of the Open
 - The outputs `cache_write_url` (`s3://<bucket>?region=<region>`) and `cache_read_url`
   (`https://<bucket>.s3.<region>.amazonaws.com`).
 - Cost: about 0.025 USD for each GB and month in `eu-central-1`. Requests cost nearly nothing.
+- The lifecycle rule selects the objects larger than 128 bytes. Thus it keeps `nix-cache-info` (about 50 bytes),
+  which OpenTofu writes with `Priority: 50` (after `cache.nixos.org`).
 
 ### 2.2 The worker
 
@@ -70,21 +77,31 @@ Status 2026-12-26: step a done. The test runs `cache` and `no-cache` of the Open
   2. It does not keep the paths that `cache.nixos.org` has.
   3. It copies the rest to `writeUrl` with `nix copy`, signed with the key of the coordinator.
   4. `nix copy` does not copy the paths that the cache has already.
-- After a successful build, the hook copies the outputs to the cache. Then a later build on another worker can
-  substitute them.
+- The hook does not copy the results in part 1. A result that a later build needs is an input of that build, so
+  the copy of the inputs puts it into the cache. A copy of each result would delay the end of each build. The clients
+  substitute the results from the bucket only in part 2 (§3).
 - A failed copy to the cache does not stop the build. The hook writes a log line. Then build-remote copies the
   inputs as today.
 - The hook runs as root in nix-daemon. On an EC2 coordinator it uses the instance profile. Outside AWS it uses the
-  AWS configuration of IAM Roles Anywhere (10 §2.2): the module gives it to nix-daemon too.
-- The daemon keeps a set of the paths that are in the cache (memory only). The hook asks the daemon, so that it
-  does not ask S3 again for each build.
+  AWS configuration of IAM Roles Anywhere (10 §2.2). The module gives this configuration only to `nix copy` of the
+  hook, not to nix-daemon: other S3 caches of the host keep their credentials.
+- Before the copy, the hook asks the cache which paths it has (`nix path-info` with `substitute = false`: else
+  Nix gets a missing path into the cache). Then the hook copies only the other paths, and the count of copied
+  paths is correct.
+- The hook renews the lease during the copy. A long copy does not let the lease expire.
 
 ### 2.4 The view of the copy
 
-- The hook tells the daemon the phases of a lease: `push` (the copy to the cache), `copy` (build-remote copies the
-  rest), `build`.
-- `nixda status` shows the phase of each lease.
-- New metrics: `nixda_cache_push_seconds`, `nixda_cache_push_bytes_total`, `nixda_cache_push_failures_total`.
+- Each renewal of the hook tells the daemon the phase of the lease. `cache` is the copy to the cache. `build` is
+  build-remote: the copy of the other inputs, the build, and the copy of the outputs back. The first renewal of a
+  phase goes at once.
+- `nixda status` shows each build with its worker, its phase, and the time of the phase and of the build.
+- The hook sends the result of the copy with the first release of the build. The daemon writes one line `build done`
+  for each release, with the duration, the outcome and the copy. Before, the log had no line for a build on a worker.
+- New metrics: `nixda_cache_pushes_total` (by result `ok` or `failed`), `nixda_cache_push_paths_total`,
+  `nixda_cache_push_seconds_total`.
+- The hook cannot see the start of the build on the worker in part 1. build-remote copies the other inputs and
+  builds in one phase.
 
 ### 2.5 The VM test `cache`
 

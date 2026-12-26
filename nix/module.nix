@@ -123,6 +123,10 @@ let
     limits = {
       inherit (cfg.limits) maxWorkers maxVcpus maxInstanceHoursPerDay;
     };
+    # The workers read the cache and trust the key of the coordinator (plans/13 §2.3).
+    ${if cfg.cache == null then null else "cache"} = {
+      inherit (cfg.cache) readUrl publicKey;
+    };
     providers =
       lib.optionalAttrs (cfg.providers.static.hosts != [ ]) {
         static.hosts = cfg.providers.static.hosts;
@@ -161,7 +165,20 @@ let
     inherit (cfg.hook) maxAttempts;
     localBuilds = cfg.localBuilds.maxJobs != 0;
   }
-  // lib.optionalAttrs (cfg.hook.renewInterval != null) { inherit (cfg.hook) renewInterval; };
+  // lib.optionalAttrs (cfg.hook.renewInterval != null) { inherit (cfg.hook) renewInterval; }
+  # The hook copies the inputs to the cache (plans/13 §2.3). Only nix copy of the hook gets the AWS credentials, not
+  # nix-daemon: other S3 caches of the host keep their own credentials.
+  // lib.optionalAttrs (cfg.cache != null) {
+    cache = {
+      inherit (cfg.cache) writeUrl upstream;
+      env =
+        awsEnv
+        // lib.optionalAttrs (ra != null) {
+          NIXDA_RA_CERT = ra.certificateFile;
+          NIXDA_RA_KEY = ra.privateKeyFile;
+        };
+    };
+  };
 
   # IAM Roles Anywhere (plans/10 §2.2): an AWS config with credential_process. The SDK runs it with sh -c and the
   # environment of the process: NIXDA_RA_CERT and NIXDA_RA_KEY are the systemd credentials in the service, and the
@@ -411,6 +428,39 @@ in
       type = json.type;
       default = { };
       description = "More settings for config.json of nixda serve (for example intervals).";
+    };
+    cache = mkOption {
+      default = null;
+      description = ''
+        A binary cache in the region of the workers (plans/13 §2): the hook copies the inputs of each build to it,
+        and the workers substitute from it. Upload the worker image of this version first: an older worker image
+        refuses the boot data with a cache. The example examples/aws makes the bucket (output cache).
+      '';
+      type = types.nullOr (
+        types.submodule {
+          options = {
+            writeUrl = mkOption {
+              type = types.str;
+              example = "s3://nixda-c-cache-123456789012?region=eu-central-1";
+              description = "The store URL for nix copy of the hook (as root, with the AWS credentials of nixda).";
+            };
+            readUrl = mkOption {
+              type = types.str;
+              example = "https://nixda-c-cache-123456789012.s3.eu-central-1.amazonaws.com";
+              description = "The URL of the workers (HTTP, without credentials).";
+            };
+            publicKey = mkOption {
+              type = types.str;
+              description = "The public key of signingKeyFile (nix key convert-secret-to-public).";
+            };
+            upstream = mkOption {
+              type = types.listOf types.str;
+              default = [ "https://cache.nixos.org" ];
+              description = "The hook does not copy the paths that these caches have (the workers substitute them).";
+            };
+          };
+        }
+      );
     };
     binaryCache = {
       enable = mkOption {

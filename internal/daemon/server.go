@@ -65,7 +65,7 @@ func (d *Daemon) Handler() http.Handler {
 			http.Error(w, "outcome must be success or failure", http.StatusBadRequest)
 			return
 		}
-		reply(w, d.Release(r.Context(), r.PathValue("id"), req.Outcome))
+		reply(w, d.ReleaseWith(r.Context(), r.PathValue("id"), req))
 	})
 	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, d.Status())

@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -53,6 +54,7 @@ type fakeDaemon struct {
 	verdicts []api.Verdict
 	acquired []api.AcquireRequest
 	released []api.Outcome
+	reports  []api.ReleaseRequest
 }
 
 func (d *fakeDaemon) Acquire(_ context.Context, req api.AcquireRequest) (api.AcquireResponse, error) {
@@ -71,10 +73,12 @@ func (d *fakeDaemon) Acquire(_ context.Context, req api.AcquireRequest) (api.Acq
 
 func (d *fakeDaemon) Renew(context.Context, string, api.RenewRequest) error { return nil }
 
-func (d *fakeDaemon) Release(_ context.Context, _ string, o api.Outcome) (api.ReleaseResponse, error) {
+func (d *fakeDaemon) Release(_ context.Context, _ string, req api.ReleaseRequest) (api.ReleaseResponse, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	o := req.Outcome
 	d.released = append(d.released, o)
+	d.reports = append(d.reports, req)
 	if o == api.Success {
 		return api.ReleaseResponse{}, nil
 	}
@@ -334,12 +338,15 @@ func FuzzHookInput(f *testing.F) {
 	})
 }
 
-type lostDaemon struct{ fakeDaemon }
+type lostDaemon struct {
+	fakeDaemon
+	renewals atomic.Int32
+}
 
 // Renew says "lost" only when the renewal names the worker and the derivation (the daemon needs them to restore a
-// lease that it does not know).
+// lease that it does not know), and only from the second renewal on: the worker is lost during the build.
 func (d *lostDaemon) Renew(_ context.Context, lease string, from api.RenewRequest) error {
-	if lease == "l-w1" && from.Worker == "w1" && strings.HasSuffix(from.DrvPath, ".drv") {
+	if lease == "l-w1" && from.Worker == "w1" && strings.HasSuffix(from.DrvPath, ".drv") && d.renewals.Add(1) > 1 {
 		return api.ErrWorkerLost
 	}
 	return nil
@@ -357,8 +364,25 @@ func (r *blockingRunner) Run(ctx context.Context, _ []byte, _ io.Writer) (bool, 
 	return true, 0, nil
 }
 
+// A worker that is lost before the build starts there: the first renewal of the build phase says so, and the build
+// moves at once.
+func TestLostWorkerBeforeTheBuild(t *testing.T) {
+	d := &lostDaemon{fakeDaemon: fakeDaemon{acquire: []api.AcquireResponse{accept("w1"), accept("w2")},
+		verdicts: []api.Verdict{api.Retry}}}
+	d.renewals.Store(1) // the next renewal of w1 says "lost"
+	r := &fakeRunner{codes: []int{0}}
+	h := newHook(d, r, &fakeSigner{})
+	var out bytes.Buffer
+	if code := h.Run(context.Background(), bytes.NewReader(daemonInput(1, true)), &out); code != 0 {
+		t.Fatalf("exit %d: %s", code, out.String())
+	}
+	if len(r.inputs) != 1 || !strings.Contains(string(r.inputs[0]), "w2") {
+		t.Fatalf("runs %d", len(r.inputs))
+	}
+}
+
 func TestLostWorkerStopsAndMovesBuild(t *testing.T) {
-	d := &lostDaemon{fakeDaemon{acquire: []api.AcquireResponse{accept("w1"), accept("w2")},
+	d := &lostDaemon{fakeDaemon: fakeDaemon{acquire: []api.AcquireResponse{accept("w1"), accept("w2")},
 		verdicts: []api.Verdict{api.Retry}}}
 	r := &blockingRunner{}
 	h := newHook(d, r, &fakeSigner{})

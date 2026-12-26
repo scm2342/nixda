@@ -448,6 +448,48 @@ func TestRenewOfAnUnknownLeaseOnAWorkerThatStops(t *testing.T) {
 	}
 }
 
+// plans/13 §2.4: the phase of a build in nixda status, and the report of the copy to the cache at the release.
+func TestBuildPhaseAndCacheReport(t *testing.T) {
+	e := newEnv(t, testConfig())
+	e.d.Acquire(req(1))
+	e.boot()
+	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
+	from := api.RenewRequest{Worker: r.Worker.ID, DrvPath: drvN(1), Phase: api.PhaseCache}
+	if err := e.d.Renew(r.LeaseID, from); err != nil {
+		t.Fatal(err)
+	}
+	e.c.add(time.Minute)
+	from.Phase = api.PhaseBuild
+	if err := e.d.Renew(r.LeaseID, from); err != nil {
+		t.Fatal(err)
+	}
+	from.Phase = "" // a renewal without a phase keeps the phase
+	if err := e.d.Renew(r.LeaseID, from); err != nil {
+		t.Fatal(err)
+	}
+	b := e.d.Status().Builds
+	if len(b) != 1 || b[0].Phase != api.PhaseBuild || b[0].DrvPath != drvN(1) || b[0].Worker != r.Worker.ID ||
+		!b[0].PhaseSince.Equal(e.c.now()) || !b[0].Started.Equal(e.c.now().Add(-time.Minute)) {
+		t.Fatalf("builds %+v", b)
+	}
+	e.d.ReleaseWith(e.ctx, r.LeaseID, api.ReleaseRequest{Outcome: api.Success,
+		Cache: &api.CacheStats{Paths: 7, Seconds: 42}})
+	m := string(e.d.Metrics())
+	for _, want := range []string{
+		`nixda_cache_pushes_total{pool="kvm",result="ok"} 1`,
+		`nixda_cache_push_paths_total{pool="kvm"} 7`,
+		`nixda_cache_push_seconds_total{pool="kvm"} 42`,
+		`nixda_builds_total{pool="kvm",outcome="success"} 1`,
+	} {
+		if !strings.Contains(m, want) {
+			t.Errorf("metrics without %s:\n%s", want, m)
+		}
+	}
+	if b := e.d.Status().Builds; len(b) != 0 {
+		t.Fatalf("builds after the release %+v", b)
+	}
+}
+
 func TestBootTimeout(t *testing.T) {
 	e := newEnv(t, testConfig())
 	e.d.Acquire(req(1))
@@ -581,7 +623,7 @@ func TestAPIOverSocket(t *testing.T) {
 	if err := c.Renew(ctx, "l-unknown", api.RenewRequest{}); err == nil {
 		t.Fatal("renew of an unknown lease")
 	}
-	if rel, err := c.Release(ctx, r.LeaseID, api.Success); err != nil || rel.Verdict != "" {
+	if rel, err := c.Release(ctx, r.LeaseID, api.ReleaseRequest{Outcome: api.Success}); err != nil || rel.Verdict != "" {
 		t.Fatalf("release: %+v %v", rel, err)
 	}
 	st, err := c.Status(ctx)
@@ -689,6 +731,23 @@ func TestBootDataAndHostKey(t *testing.T) {
 	r := mustDecision(t, e.d.Acquire(req(1)), api.Accept)
 	if r.Worker.HostKey != s.HostKey {
 		t.Fatalf("worker host key %q, want %q", r.Worker.HostKey, s.HostKey)
+	}
+}
+
+func TestBootDataWithCache(t *testing.T) {
+	cfg := testConfig()
+	cfg.SSHPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICoordinator nixda"
+	cfg.Cache = &config.Cache{ReadURL: "https://cache.example", PublicKey: "nixda-1:AAAA"}
+	e := newEnv(t, cfg)
+	e.d.Acquire(req(1))
+	e.d.Tick(e.ctx)
+	if len(e.p.specs) != 1 || e.p.specs[0].Boot == nil {
+		t.Fatalf("specs %+v", e.p.specs)
+	}
+	b := e.p.specs[0].Boot
+	if !slices.Equal(b.Substituters, []string{"https://cache.example"}) ||
+		!slices.Equal(b.TrustedPublicKeys, []string{"nixda-1:AAAA"}) {
+		t.Fatalf("boot data %+v", b)
 	}
 }
 

@@ -123,6 +123,21 @@ func TestSSHRuleCheck(t *testing.T) {
 	}
 }
 
+func TestCacheCheck(t *testing.T) {
+	c := awsConfig()
+	c.Cache = &Cache{ReadURL: "s3://bucket", PublicKey: "no-key"}
+	c.Defaults()
+	err := c.Check()
+	if err == nil || !strings.Contains(err.Error(), "cache.readUrl must be an HTTP URL") ||
+		!strings.Contains(err.Error(), "cache.publicKey must be <name>:<key>") {
+		t.Fatalf("error %v", err)
+	}
+	c.Cache = &Cache{ReadURL: "https://b.s3.eu-central-1.amazonaws.com", PublicKey: "nixda-1:AAAA"}
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLocalPool(t *testing.T) {
 	local := Pool{Name: "local", Provider: ProviderLocal, System: "x86_64-linux", MaxJobs: 4}
 	c := awsConfig()

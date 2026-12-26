@@ -103,9 +103,9 @@ func (c *Client) Renew(ctx context.Context, lease string, r RenewRequest) error 
 }
 
 // Release ends a lease.
-func (c *Client) Release(ctx context.Context, lease string, outcome Outcome) (ReleaseResponse, error) {
+func (c *Client) Release(ctx context.Context, lease string, req ReleaseRequest) (ReleaseResponse, error) {
 	var r ReleaseResponse
-	err := c.call(ctx, http.MethodPost, "/v1/leases/"+url.PathEscape(lease)+"/release", ReleaseRequest{Outcome: outcome}, &r)
+	err := c.call(ctx, http.MethodPost, "/v1/leases/"+url.PathEscape(lease)+"/release", req, &r)
 	return r, err
 }
 

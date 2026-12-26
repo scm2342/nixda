@@ -77,6 +77,9 @@ type lease struct {
 	locks []string
 	// held: nix-daemon held the output locks at least once (the local build started).
 	held bool
+	// phase of the build (plans/13 §2.4), and its start.
+	phase      string
+	phaseSince time.Time
 }
 
 type entry struct {
@@ -357,7 +360,47 @@ func (d *Daemon) Renew(id string, from api.RenewRequest) error {
 		return ErrWorkerLost
 	}
 	l.expires = d.now().Add(d.cfg.Intervals.LeaseTimeout.D())
+	l.setPhase(from.Phase, d.now())
 	return nil
+}
+
+func (l *lease) setPhase(p string, now time.Time) {
+	if p != "" && p != l.phase {
+		l.phase, l.phaseSince = p, now
+	}
+}
+
+// ReleaseWith ends a lease with the report of the hook: it writes one log line for the build and counts the copy to
+// the cache (plans/13 §2.4).
+func (d *Daemon) ReleaseWith(ctx context.Context, id string, req api.ReleaseRequest) api.ReleaseResponse {
+	d.mu.Lock()
+	pool := "-"
+	l := d.leases[id]
+	if l != nil {
+		if w := d.workers[l.worker]; w != nil {
+			pool = w.pool.Name
+		}
+	}
+	args := []any{"lease", id, "pool", pool, "outcome", req.Outcome}
+	if l != nil {
+		args = append(args, "worker", l.worker, "drv", l.drv, "duration", d.now().Sub(l.created).Round(time.Second))
+	}
+	if c := req.Cache; c != nil {
+		result := "ok"
+		if c.Failed {
+			result = "failed"
+		}
+		d.inc("nixda_cache_pushes_total", "pool", pool, "result", result)
+		d.add("nixda_cache_push_paths_total", float64(c.Paths), "pool", pool)
+		d.add("nixda_cache_push_seconds_total", c.Seconds, "pool", pool)
+		args = append(args, "cachePaths", c.Paths, "cacheTime", time.Duration(c.Seconds*float64(time.Second)).Round(time.Second))
+		if c.Failed {
+			args = append(args, "cacheFailed", true)
+		}
+	}
+	d.mu.Unlock()
+	d.log.Info("build done", args...)
+	return d.Release(ctx, id, req.Outcome)
 }
 
 // restore makes a lease again that the daemon does not know: it expired while the hook still builds, or the daemon
@@ -379,6 +422,7 @@ func (d *Daemon) restore(id string, from api.RenewRequest) error {
 	now := d.now()
 	d.leases[id] = &lease{id: id, worker: w.id, drv: from.DrvPath, created: now,
 		expires: now.Add(d.cfg.Intervals.LeaseTimeout.D())}
+	d.leases[id].setPhase(from.Phase, now)
 	w.leases[id] = true
 	w.lastBusy = now
 	if len(w.leases) > w.pool.MaxJobs {
@@ -705,6 +749,10 @@ func (d *Daemon) launchSpec(p *config.Pool, id string) (provider.LaunchSpec, err
 	spec.Boot = &bootdata.Data{Version: bootdata.Version, WorkerID: id, HostKey: string(key.Private),
 		AuthorizedKey: d.cfg.SSHPublicKey, MaxJobs: p.MaxJobs, Cores: p.Cores, HeartbeatMaxAge: p.HeartbeatMaxAge,
 		HardDeadline: d.now().Add(p.MaxLifetime.D() + time.Hour).UTC().Truncate(time.Second)}
+	if c := d.cfg.Cache; c != nil {
+		spec.Boot.Substituters = []string{c.ReadURL}
+		spec.Boot.TrustedPublicKeys = []string{c.PublicKey}
+	}
 	if err := spec.Boot.Check(); err != nil {
 		return spec, fmt.Errorf("%w: boot data: %v", provider.ErrPermanent, err)
 	}
@@ -933,6 +981,20 @@ func (d *Daemon) Status() api.Status {
 		sort.Strings(ws.Leases)
 		s.Workers = append(s.Workers, ws)
 	}
+	s.Builds = []api.BuildState{}
+	for _, l := range d.leases {
+		phase := l.phase
+		if l.local {
+			phase = api.PhaseLocal
+		}
+		since := l.phaseSince
+		if since.IsZero() {
+			since = l.created
+		}
+		s.Builds = append(s.Builds, api.BuildState{Lease: l.id, Worker: l.worker, DrvPath: l.drv, Phase: phase,
+			Started: l.created, PhaseSince: since})
+	}
+	sort.Slice(s.Builds, func(i, j int) bool { return s.Builds[i].Started.Before(s.Builds[j].Started) })
 	for _, e := range d.queue {
 		s.Queue = append(s.Queue, api.QueueEntry{DrvPath: e.drv, Pool: e.pool, Since: e.first})
 	}

@@ -18,7 +18,7 @@ import (
 type Daemon interface {
 	Acquire(ctx context.Context, req api.AcquireRequest) (api.AcquireResponse, error)
 	Renew(ctx context.Context, lease string, r api.RenewRequest) error
-	Release(ctx context.Context, lease string, outcome api.Outcome) (api.ReleaseResponse, error)
+	Release(ctx context.Context, lease string, req api.ReleaseRequest) (api.ReleaseResponse, error)
 }
 
 // Runner runs build-remote with the given input. It must not send the reply of build-remote ("# accept" and the
@@ -34,9 +34,11 @@ type Signer interface {
 
 // Hook is one process of the build hook.
 type Hook struct {
-	Daemon     Daemon
-	Runner     Runner
-	Signer     Signer
+	Daemon Daemon
+	Runner Runner
+	Signer Signer
+	// Cache: the binary cache in the region (plans/13 §2.3); nil: no cache.
+	Cache      Cache
 	SSHKeyFile string
 	// MaxAttempts is the maximum number of builds of one derivation (default 3).
 	MaxAttempts int
@@ -163,18 +165,25 @@ func (h *Hook) build(ctx context.Context, r *nixwire.Reader, stderr io.Writer, s
 		return 1
 	}
 
+	// The report of the copy goes with the first release only (one copy for each build).
+	stats := h.push(ctx, stderr, t, inputs, resp)
+	report := func(o api.Outcome) api.ReleaseRequest {
+		r := api.ReleaseRequest{Outcome: o, Cache: stats}
+		stats = nil
+		return r
+	}
 	for attempt := 1; ; attempt++ {
 		code := h.runOnce(ctx, stderr, settings, t, inputs, outputs, resp)
 		if code == 0 {
 			if err := h.Signer.Sign(ctx, t.DrvPath); err != nil {
 				logMsg(stderr, lvlError, "nixda: sign the outputs of %s: %v", t.DrvPath, err)
-				h.release(ctx, resp.LeaseID, api.Success)
+				_, _ = h.Daemon.Release(ctx, resp.LeaseID, report(api.Success))
 				return 1
 			}
-			h.release(ctx, resp.LeaseID, api.Success)
+			_, _ = h.Daemon.Release(ctx, resp.LeaseID, report(api.Success))
 			return 0
 		}
-		rel, err := h.Daemon.Release(ctx, resp.LeaseID, api.Failure)
+		rel, err := h.Daemon.Release(ctx, resp.LeaseID, report(api.Failure))
 		if err != nil {
 			logMsg(stderr, lvlError, "nixda: release the lease: %v", err)
 			return code
@@ -203,7 +212,13 @@ func (h *Hook) runOnce(ctx context.Context, stderr io.Writer, settings []Setting
 	rctx, stop := context.WithCancel(ctx)
 	defer stop()
 	lost := make(chan struct{})
-	go h.renewLoop(rctx, resp.LeaseID, api.RenewRequest{Worker: resp.Worker.ID, DrvPath: t.DrvPath}, lost, stop)
+	from := api.RenewRequest{Worker: resp.Worker.ID, DrvPath: t.DrvPath, Phase: api.PhaseBuild}
+	// The new phase goes to the daemon at once (nixda status), not only after the first interval.
+	if err := h.Daemon.Renew(ctx, resp.LeaseID, from); errors.Is(err, api.ErrWorkerLost) {
+		logMsg(stderr, lvlWarn, "nixda: worker %s is lost; the build stops there", resp.Worker.ID)
+		return 1
+	}
+	go h.renewLoop(rctx, resp.LeaseID, from, lost, stop)
 	accepted, code, err := h.Runner.Run(rctx, input, stderr)
 	select {
 	case <-lost:
@@ -227,6 +242,35 @@ func (h *Hook) runOnce(ctx context.Context, stderr io.Writer, settings []Setting
 	return code
 }
 
+// push copies the inputs to the cache in the region before build-remote, so that the worker substitutes them
+// (builders-use-substitutes). A later worker finds them there too. The lease stays renewed during the copy. A failure
+// does not stop the build: build-remote then copies the inputs as without a cache.
+func (h *Hook) push(ctx context.Context, stderr io.Writer, t Try, inputs []string,
+	resp api.AcquireResponse) *api.CacheStats {
+	if h.Cache == nil || len(inputs) == 0 {
+		return nil
+	}
+	pctx, stop := context.WithCancel(ctx)
+	defer stop()
+	from := api.RenewRequest{Worker: resp.Worker.ID, DrvPath: t.DrvPath, Phase: api.PhaseCache}
+	// A lost worker: the copy still helps the next worker; the build phase then moves the build.
+	_ = h.Daemon.Renew(ctx, resp.LeaseID, from)
+	go h.renewLoop(pctx, resp.LeaseID, from, make(chan struct{}), stop)
+	start := time.Now()
+	n, err := h.Cache.Push(pctx, inputs)
+	stats := &api.CacheStats{Paths: n, Seconds: time.Since(start).Seconds()}
+	if err != nil {
+		stats.Failed = true
+		logMsg(stderr, lvlWarn, "nixda: copy the inputs of %s to the cache: %v", t.DrvPath, err)
+		return stats
+	}
+	if n > 0 {
+		logMsg(stderr, lvlInfo, "nixda: %d paths of the inputs of %s copied to the cache in %s", n, t.DrvPath,
+			time.Since(start).Round(time.Second))
+	}
+	return stats
+}
+
 // renewLoop renews the lease. When the daemon says that the worker is lost, it closes lost and stops the build.
 // Other errors (the daemon restarts, the lease is unknown after a restart) do not stop the build: the renewal sends
 // the worker and the derivation, so that the daemon can restore the lease.
@@ -248,7 +292,7 @@ func (h *Hook) renewLoop(ctx context.Context, lease string, from api.RenewReques
 }
 
 func (h *Hook) release(ctx context.Context, lease string, o api.Outcome) {
-	_, _ = h.Daemon.Release(ctx, lease, o)
+	_, _ = h.Daemon.Release(ctx, lease, api.ReleaseRequest{Outcome: o})
 }
 
 var errRetryTimeout = errors.New("no worker for the build in time")
@@ -309,6 +353,7 @@ func FilterReply(r io.Reader, w io.Writer) (bool, error) {
 const (
 	lvlError     = 0
 	lvlWarn      = 1
+	lvlInfo      = 3
 	lvlTalkative = 4
 )
 
