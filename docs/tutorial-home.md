@@ -197,7 +197,22 @@ On the host, `journalctl -u nixda` shows the launches and the SSH rule (`the SSH
 public address`). When the nixda daemon does not run, the host builds everything itself; the journal of
 `nix-daemon` shows `the builds run on this host`.
 
-## 7. Remove it
+## 7. A cache in the region
+
+A coordinator at home copies each input that is not on `cache.nixos.org` through your home connection, and again
+for each new worker: a new worker has an empty store. With a cache, the host copies each input one time to an S3
+bucket in the region, and the workers substitute it from there. This is the largest gain for a coordinator at home.
+
+Do the steps of section 9 of the [AWS tutorial](tutorial-aws.md): the new worker image first, then `tofu apply` with
+`-var cache_bucket=true`, then `services.nixda.cache` in `nixda.nix` with the URLs of `tofu output cache`
+(bucket `nixda-home-cache-<account>`). The role of the host (section 2) gets the permission to write to the bucket;
+the hook copies with the certificate of IAM Roles Anywhere. Only this copy gets the AWS credentials, not the Nix
+daemon of the host: your other S3 caches keep their own credentials.
+
+The first copy of a path still goes through your home connection. The cache helps from the second worker on that
+needs the same inputs.
+
+## 8. Remove it
 
 Set `services.nixda.enable = false` and deploy, then `tofu destroy` with the same variables. As in the AWS tutorial,
 the AMIs and their snapshots stay until you delete them (tag `nixda:coordinator=home`).

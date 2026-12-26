@@ -677,8 +677,8 @@ phases = [("Phase 0", "Concept and spikes", "Concept, decisions 1–11, all spik
            "through Nebula; worker DNS fix, swap, 80 GB; next: a full magrathea run.", SAND_LIGHT, AMBER),
           ("Phase 2d – 0.3", "Host builds first", "Done: pool local (local leases end with the output locks), "
            "ordered pools with overflow to EC2; test on AWS passed.", SAND_LIGHT, AMBER),
-          ("Phase 2e", "Cache in the region", "Next (plan 13): S3 cache for the workers, then a coordinator "
-           "in AWS that the clients start (ProxyCommand) and that stops when idle.", TEAL_LIGHT, TEAL),
+          ("Phase 2e", "Cache in the region", "Part 1 built (plan 13, a–e): S3 cache for the workers, phases, "
+           "metrics; next: your run. Part 2: a coordinator that the clients start.", TEAL_LIGHT, TEAL),
           ("Phase 3", "Later", "Own protocol frontend if necessary (IDEA-0002), other providers, aarch64, "
            "coordinator on Kubernetes.", GREY_LIGHT, GREY)]
 for i, (p, t, d, f, l) in enumerate(phases):
@@ -691,24 +691,22 @@ for i, (p, t, d, f, l) in enumerate(phases):
 s = new_slide("Current state and next steps", DATE)
 add_text(s, MARGIN, BODY_TOP, I(6.0), I(5.4), [
     "!Done",
-    "Concept: plans 01–13, ADR-0001–0010, ideas 0001–0013",
-    "Questions 1 to 28 decided; spikes S-1 to S-5 done",
+    "Concept: plans 01–13, ADR-0001–0010, ideas 0001–0013; questions 1–28 decided; spikes S-1 to S-5 done",
     "Phase 1: nixda (Go), provider static, NixOS modules",
-    "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, a lost worker "
-    "(the build moves), dead-man check",
+    "VM tests: remote store + builder mode, signature, HTTP cache, isolation, idle timeout, lost worker, dead-man",
     "Phase 2 (plan 09), steps a–i: boot data, host keys, nixda mcp, provider aws, the worker on AWS, image "
     "upload, cost guards, metrics, OpenTofu example",
-    "Exit test on AWS passed (local VM and EC2 coordinator): start from zero, signed result, FIS notice → "
-    "the build moves, idle → zero workers, nothing remains; cost < 1 USD",
+    "Exit test on AWS passed (local VM, EC2 coordinator): from zero, FIS notice → the build moves; cost < 1 USD",
     "Phase 2b (plan 10), steps a–d: hybrid host, Roles Anywhere, SSH rule, home tutorial; VM tests hybrid, "
     "roles-anywhere",
     "Phase 2c (plan 11): the small EC2 coordinator is deployed; fixes: worker DNS, swap, disk, i686 pool",
     "Phase 2d (plan 12), steps a–e: pool local, ordered pools; test on AWS passed; fixes: no-locks, lease restore",
+    "Phase 2e (plan 13), steps a–e: S3 cache in the region, build phases, metrics; VM test cache",
 ], size=14)
 add_text(s, I(6.9), BODY_TOP, I(5.8), I(5.4), [
     "!Next",
     "Phase 2c (you): CPU credits unlimited, client_cidrs = [], a full magrathea run",
-    "Phase 2e (plan 13): S3 cache in the region, then a coordinator in AWS that starts on demand",
+    "Phase 2e step f (you): SCP s3:*, new worker image, tofu apply cache_bucket=true, deploy, a magrathea run",
     "Phase 3: you decide the order",
     "!Main risks",
     "Spot capacity for m8i (placement score 3/10) → fallback types c8i, r8i",

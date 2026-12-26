@@ -30,6 +30,8 @@ signature, and the worker gets the NAR over HTTP. A second build copies nothing.
 substituter and the key from the boot data.
 Status 2026-12-26: step d done. The VM test `cache` checks the phase in `nixda status`, the line `build done`
 and the metrics.
+Status 2026-12-26: step e done: `docs/tutorial-aws.md` §9, `docs/tutorial-home.md` §7, the README. Next: step f
+(the user).
 
 ## 2. Part 1: the cache in the region (technical defaults, decided by the agent, 2026-12-25)
 

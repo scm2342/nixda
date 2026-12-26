@@ -57,6 +57,9 @@ only for the time of a run. After the run, nixda stops the machines. Between the
   that are valid for a long time.
 - **A small coordinator that you stop.** `nixda-coordinator up` starts a small EC2 coordinator.
   `nixda-coordinator down` stops it.
+- **A cache in the region (optional).** The coordinator copies each input of a build one time to an S3 bucket in the
+  region of the workers. Each new worker substitutes it from there, without credentials, through a gateway endpoint.
+  This helps most for a coordinator at home: the inputs go through the home connection one time, not for each worker.
 - **Cost limits.** nixda limits the number of workers, the vCPUs and the instance hours per day. Each worker has a
   dead-man check: a worker without its coordinator stops itself. `nixda status` shows the instance hours and an
   estimate of the cost.
@@ -84,7 +87,7 @@ nixda is not for these uses:
 
 | Document | For whom |
 |----------|----------|
-| [Tutorial: run nixda on AWS](docs/tutorial-aws.md) | The operator: from an empty AWS account to the first build. §8: a small coordinator that you stop and start. |
+| [Tutorial: run nixda on AWS](docs/tutorial-aws.md) | The operator: from an empty AWS account to the first build. §8: a small coordinator that you stop and start. §9: a cache in the region. |
 | [Tutorial: a coordinator at home](docs/tutorial-home.md) | The operator: a NixOS host outside AWS that sends only the large builds to EC2. |
 | [Use nixda](docs/using.md) | The users: the Nix settings for the remote store, the remote builder and the cache. |
 | [Presentation](docs/nixda.pdf) | An overview in slides: the architecture, the security, the roadmap. |

@@ -274,7 +274,38 @@ The public address changes at each start. Two ways:
   `HostName` of `nixda` and `nixda-root` (with `HostKeyAlias`, the host key stays known). `client_cidrs` must
   contain your address.
 
-## 9. Remove everything
+## 9. A cache in the region
+
+A new worker starts with an empty store. The worker substitutes from `cache.nixos.org`, but the coordinator copies
+each other input (your sources, your own packages) again to each new worker. With a cache, the coordinator copies
+each input one time to an S3 bucket in the region, and the workers substitute it from there.
+
+1. Upload the worker image of this nixda version first (section 4): an older image refuses the boot data with a
+   cache, and its workers never become ready.
+2. The account must permit S3. An SCP that lists the permitted services needs `s3:*`.
+3. Apply the example with `-var cache_bucket=true`. It makes the bucket, a gateway endpoint of S3 for the VPC (no
+   cost) and the policies: the coordinator writes, the workers read only through the endpoint, without credentials.
+   `tofu output cache` shows the two URLs.
+4. Add the cache to `coordinator.nix` and deploy:
+
+```nix
+services.nixda.cache = {
+  # tofu output cache
+  writeUrl = "s3://nixda-nixda-cache-123456789012?region=eu-central-1";
+  readUrl = "https://nixda-nixda-cache-123456789012.s3.eu-central-1.amazonaws.com";
+  # The public key of the signing key (section 2): nix key convert-secret-to-public < signing.key
+  publicKey = "nixda-1:…";
+};
+```
+
+- The client sees the copy: `nixda: 12 paths of the inputs of … copied to the cache in 40s`. `nixda status` shows
+  the phase of each build (`cache`, then `build`); the metrics `nixda_cache_*` count the copies.
+- A copy that fails does not stop the build: the coordinator then copies the inputs to the worker as before.
+- Cost: about 0.025 USD per GB and month. The bucket deletes each path 30 days after its copy
+  (`cache_expiry_days`); a later build copies it again.
+- `tofu destroy` deletes the bucket with its content.
+
+## 10. Remove everything
 
 ```sh
 ssh root@198.51.100.20 systemctl stop nixda        # no new workers
