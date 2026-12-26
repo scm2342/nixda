@@ -112,7 +112,7 @@ variable "cache_bucket" {
   type        = bool
   default     = false
   description = <<-EOT
-    A binary cache in an S3 bucket in the region (plans/13 §2.1): the coordinator copies the inputs and the results
+    A binary cache in an S3 bucket in the region (plans/13 §2.1): the coordinator copies the inputs of the builds
     to it, the workers substitute from it through a gateway endpoint of the VPC. The account must permit s3:*.
   EOT
 }
