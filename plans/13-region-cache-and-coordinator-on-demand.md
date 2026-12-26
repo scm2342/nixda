@@ -32,6 +32,8 @@ Status 2026-12-26: step d done. The VM test `cache` checks the phase in `nixda s
 and the metrics.
 Status 2026-12-26: step e done: `docs/tutorial-aws.md` §9, `docs/tutorial-home.md` §7, the README. Next: step f
 (the user).
+Status 2026-12-26: step f, first run: each copy to the cache failed (§5). The repair is in the hook. A second run is
+necessary.
 
 ## 2. Part 1: the cache in the region (technical defaults, decided by the agent, 2026-12-25)
 
@@ -86,7 +88,9 @@ Status 2026-12-26: step e done: `docs/tutorial-aws.md` §9, `docs/tutorial-home.
   inputs as today.
 - The hook runs as root in nix-daemon. On an EC2 coordinator it uses the instance profile. Outside AWS it uses the
   AWS configuration of IAM Roles Anywhere (10 §2.2). The module gives this configuration only to `nix copy` of the
-  hook, not to nix-daemon: other S3 caches of the host keep their credentials.
+  hook, not to nix-daemon: other S3 caches of the host keep their credentials. The hook deletes the inherited `AWS_*`
+  variables from the environment of `nix copy` when this configuration has AWS variables. The keys of another
+  cache in the environment of nix-daemon (`AWS_ACCESS_KEY_ID`) have priority over `AWS_PROFILE` (§5).
 - Before the copy, the hook asks the cache which paths it has (`nix path-info` with `substitute = false`: else
   Nix gets a missing path into the cache). Then the hook copies only the other paths, and the count of copied
   paths is correct.
@@ -142,3 +146,15 @@ Status 2026-12-26: step e done: `docs/tutorial-aws.md` §9, `docs/tutorial-home.
   it short for each later build.
 - A path that the coordinator copies from a client must have a valid signature for the worker. The coordinator
   signs each path that it copies to the cache.
+
+## 5. The first run on AWS (2026-12-26)
+
+- Each copy to the cache failed after 1 to 3 seconds (`cacheFailed=true`). The builds did not stop: build-remote
+  copied the inputs to the workers as before.
+- S3 refused the requests with `InvalidAccessKeyId`. The key was the key of another S3 cache of the host. The
+  nix-daemon of the host gets this key in `AWS_ACCESS_KEY_ID` from an environment file. The hook is a child process of
+  nix-daemon and gave the key to `nix copy`. Nix uses the keys of the environment before the profile.
+- Repair: the hook deletes the inherited `AWS_*` variables when its configuration has AWS variables (§2.3). The test
+  `TestNixCacheEnvReplacesInheritedAWSCredentials` failed before the repair.
+- The error message of the hook had only the last 5 lines of `nix copy`. The line `error:` was not in it. Now it has
+  10 lines.

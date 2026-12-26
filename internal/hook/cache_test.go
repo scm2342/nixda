@@ -194,3 +194,34 @@ esac
 		t.Fatalf("got\n%s\nwant\n%s", b, want)
 	}
 }
+
+// The Nix daemon of the host can have the credentials of another S3 cache in its environment (AWS_ACCESS_KEY_ID). The
+// hook inherits them, and they take precedence over AWS_PROFILE: nix copy then signs with the wrong key.
+func TestNixCacheEnvReplacesInheritedAWSCredentials(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "other-cache")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "other-secret")
+	t.Setenv("AWS_SESSION_TOKEN", "other-token")
+	t.Setenv("AWS_PROFILE", "other")
+	t.Setenv("NIXDA_TEST_KEEP", "1")
+	c := NixCache{Nix: "nix", Env: map[string]string{"AWS_PROFILE": "nixda", "AWS_CONFIG_FILE": "/c", "NIXDA_RA_CERT": "/k"}}
+	env := c.command(context.Background(), "copy").Env
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		switch {
+		case k == "AWS_PROFILE" && v != "nixda", k == "AWS_ACCESS_KEY_ID", k == "AWS_SECRET_ACCESS_KEY",
+			k == "AWS_SESSION_TOKEN":
+			t.Errorf("inherited %s", kv)
+		}
+	}
+	for _, want := range []string{"AWS_PROFILE=nixda", "AWS_CONFIG_FILE=/c", "NIXDA_RA_CERT=/k", "NIXDA_TEST_KEEP=1"} {
+		if !slices.Contains(env, want) {
+			t.Errorf("no %s in the environment", want)
+		}
+	}
+
+	// Without AWS variables in Env (no Roles Anywhere), nix copy keeps the credentials of the environment.
+	env = NixCache{Nix: "nix"}.command(context.Background(), "copy").Env
+	if !slices.Contains(env, "AWS_ACCESS_KEY_ID=other-cache") {
+		t.Error("the credentials of the environment are gone without AWS variables in Env")
+	}
+}

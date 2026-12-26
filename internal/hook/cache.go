@@ -61,15 +61,25 @@ func (c NixCache) Push(ctx context.Context, paths []string) (int, error) {
 		c.WriteURL+sep+"secret-key="+c.KeyFile)
 	cmd.Stdin = strings.NewReader(strings.Join(missing, "\n") + "\n")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return 0, fmt.Errorf("nix copy: %w: %s", err, lastLines(out, 5))
+		return 0, fmt.Errorf("nix copy: %w: %s", err, lastLines(out, 10))
 	}
 	return len(missing), nil
 }
 
-// command is nix with the environment of the cache (the AWS credentials).
+// command is nix with the environment of the cache (the AWS credentials). When Env has AWS variables, the inherited
+// AWS variables go: the Nix daemon of the host can have the keys of another S3 cache (AWS_ACCESS_KEY_ID), and they
+// take precedence over AWS_PROFILE.
 func (c NixCache) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.Nix, append([]string{"--extra-experimental-features", "nix-command"}, args...)...)
-	cmd.Env = os.Environ()
+	ownAWS := false
+	for k := range c.Env {
+		ownAWS = ownAWS || strings.HasPrefix(k, "AWS_")
+	}
+	for _, kv := range os.Environ() {
+		if !ownAWS || !strings.HasPrefix(kv, "AWS_") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
 	for k, v := range c.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
