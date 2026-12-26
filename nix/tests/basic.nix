@@ -91,6 +91,8 @@ in
         assert client.succeed(f"cat {p}").strip() == "hello"
 
     with subtest("nixda workers list, drain, terminate"):
+        # A build first: under load the subtest before can take longer than the idle timeout (20 s).
+        client.succeed(alice(f"nix build {STORE} --no-link -f /etc/test/drvs.nix a --argstr salt list"))
         print(coordinator.succeed("nixda workers list"))
         ws = json.loads(coordinator.succeed("nixda workers list --json"))
         assert len(ws) == 1, ws
